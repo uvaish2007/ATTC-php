@@ -2575,13 +2575,107 @@ require __DIR__ . '/inc/header.php';
               <?php
                 $intId = ($fKey === 'registered_students') ? 'upercentRegisteredStudents' : (($fKey === 'passed_students') ? 'upercentPassedStudents' : '');
               ?>
-              <input class="input" type="number" step="1" <?= $intId ? 'id="' . $intId . '"' : '' ?> name="<?= e($fKey) ?>" value="<?= e((string)$editVal) ?>" placeholder="<?= e($gf['placeholder'] ?? '') ?>" <?= $req ? 'required' : '' ?> <?= isset($gf['min']) && $gf['min'] !== null ? 'min="' . (int)$gf['min'] . '"' : '' ?> <?= isset($gf['max']) && $gf['max'] !== null ? 'max="' . (int)$gf['max'] . '"' : '' ?> <?= $disabledAttr ?>>
+              <input class="input js-calc-trigger" type="number" step="1" <?= $intId ? 'id="' . $intId . '"' : '' ?> name="<?= e($fKey) ?>" value="<?= e((string)$editVal) ?>" placeholder="<?= e($gf['placeholder'] ?? '') ?>" data-field-key="<?= e($fKey) ?>" <?= $req ? 'required' : '' ?> <?= isset($gf['min']) && $gf['min'] !== null ? 'min="' . (int)$gf['min'] . '"' : '' ?> <?= isset($gf['max']) && $gf['max'] !== null ? 'max="' . (int)$gf['max'] . '"' : '' ?> <?= $disabledAttr ?>>
 
             <?php elseif ($fType === 'decimal'): ?>
               <?php
                 $decId = ($fKey === 'pass_percentage') ? 'upercentPassPercentage' : '';
               ?>
-              <input class="input" type="number" step="any" <?= $decId ? 'id="' . $decId . '"' : '' ?> name="<?= e($fKey) ?>" value="<?= e((string)$editVal) ?>" placeholder="<?= e($gf['placeholder'] ?? '') ?>" <?= $req ? 'required' : '' ?> <?= isset($gf['min']) && $gf['min'] !== null ? 'min="' . (float)$gf['min'] . '"' : '' ?> <?= isset($gf['max']) && $gf['max'] !== null ? 'max="' . (float)$gf['max'] . '"' : '' ?> <?= $disabledAttr ?>>
+              <input class="input js-calc-trigger" type="number" step="any" <?= $decId ? 'id="' . $decId . '"' : '' ?> name="<?= e($fKey) ?>" value="<?= e((string)$editVal) ?>" placeholder="<?= e($gf['placeholder'] ?? '') ?>" data-field-key="<?= e($fKey) ?>" <?= $req ? 'required' : '' ?> <?= isset($gf['min']) && $gf['min'] !== null ? 'min="' . (float)$gf['min'] . '"' : '' ?> <?= isset($gf['max']) && $gf['max'] !== null ? 'max="' . (float)$gf['max'] . '"' : '' ?> <?= $disabledAttr ?>>
+
+            <?php elseif ($fType === 'percentage'): ?>
+              <div style="position:relative; display:flex; align-items:center;">
+                <input class="input js-calc-trigger" type="number" step="any" min="0" max="100" name="<?= e($fKey) ?>" value="<?= e((string)$editVal) ?>" placeholder="<?= e($gf['placeholder'] ?? '0.00') ?>" data-field-key="<?= e($fKey) ?>" <?= $req ? 'required' : '' ?> <?= $disabledAttr ?> style="padding-right:32px;">
+                <span style="position:absolute; right:12px; font-weight:700; color:#64748B; pointer-events:none;">%</span>
+              </div>
+
+            <?php elseif ($fType === 'academic_year'): ?>
+              <select class="select" name="<?= e($fKey) ?>" data-field-key="<?= e($fKey) ?>" <?= $req ? 'required' : '' ?> <?= $disabledAttr ?>>
+                <option value="" disabled <?= empty($editVal) ? 'selected' : '' ?>>Select Academic Year</option>
+                <?php foreach (supported_academic_years() as $ay): ?>
+                  <option value="<?= e($ay) ?>" <?= ($editVal === $ay || (empty($editVal) && $ay === $activeYear)) ? 'selected' : '' ?>><?= e($ay) ?></option>
+                <?php endforeach; ?>
+              </select>
+
+            <?php elseif ($fType === 'academic_dept'): ?>
+              <select class="select" name="<?= e($fKey) ?>" data-field-key="<?= e($fKey) ?>" <?= $req ? 'required' : '' ?> <?= $disabledAttr ?>>
+                <option value="" disabled <?= empty($editVal) ? 'selected' : '' ?>>Select Department</option>
+                <?php foreach (departments_all() as $d): ?>
+                  <option value="<?= e($d) ?>" <?= ($editVal === $d || (empty($editVal) && $d === ($user['department'] ?? ''))) ? 'selected' : '' ?>><?= e($d) ?></option>
+                <?php endforeach; ?>
+              </select>
+
+            <?php elseif ($fType === 'faculty_select'): ?>
+              <?php
+                $facultyList = db()->query("SELECT id, name, department FROM users WHERE status = 1 AND role IN ('Faculty', 'Coordinator', 'HoD') ORDER BY name ASC")->fetchAll(PDO::FETCH_ASSOC);
+                $targetDeptField = $gf['target_dept_field'] ?? 'faculty_dept';
+              ?>
+              <select class="select js-faculty-select" name="<?= e($fKey) ?>" data-field-key="<?= e($fKey) ?>" data-target-dept="<?= e($targetDeptField) ?>" <?= $req ? 'required' : '' ?> <?= $disabledAttr ?>>
+                <option value="" disabled <?= empty($editVal) ? 'selected' : '' ?>>Select Faculty Member</option>
+                <?php foreach ($facultyList as $fac): ?>
+                  <option value="<?= e($fac['name']) ?>" data-dept="<?= e($fac['department'] ?? '') ?>" <?= ($editVal === $fac['name']) ? 'selected' : '' ?>><?= e($fac['name'] . ' (' . ($fac['department'] ?? 'Unassigned') . ')') ?></option>
+                <?php endforeach; ?>
+              </select>
+
+            <?php elseif ($fType === 'calculated'): ?>
+              <div style="position:relative; display:flex; align-items:center;">
+                <input class="input js-calc-field" type="text" name="<?= e($fKey) ?>" value="<?= e((string)$editVal) ?>" placeholder="<?= e($gf['placeholder'] ?? 'Calculated Automatically') ?>" data-field-key="<?= e($fKey) ?>" data-formula="<?= e($gf['formula'] ?? '') ?>" readonly style="background:#F1F5F9; font-weight:700; color:#1E3A8A; cursor:not-allowed; <?= (!empty($gf['is_percentage']) || str_contains($fKey, 'percent') || str_contains($fKey, 'index')) ? 'padding-right:32px;' : '' ?>">
+                <?php if (!empty($gf['is_percentage']) || str_contains($fKey, 'percent') || str_contains($fKey, 'index')): ?>
+                  <span style="position:absolute; right:12px; font-weight:700; color:#1E3A8A; pointer-events:none;">%</span>
+                <?php endif; ?>
+              </div>
+
+            <?php elseif ($fType === 'repeated_group'): ?>
+              <?php
+                $drivenBy = $gf['driven_by'] ?? '';
+                $subFields = $gf['subfields'] ?? [];
+                $savedRows = is_array($editVal) ? $editVal : (json_decode((string)$editVal, true) ?: []);
+                $rowCount = count($savedRows);
+              ?>
+              <div class="js-repeated-group-container" data-field-key="<?= e($fKey) ?>" data-driven-by="<?= e($drivenBy) ?>" data-subfields='<?= htmlspecialchars(json_encode($subFields), ENT_QUOTES, 'UTF-8') ?>' style="grid-column:1 / -1; background:#F8FAFC; border:1px solid #CBD5E1; border-radius:8px; padding:16px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                  <strong style="color:#0F172A; font-size:13.5px;"><?= e($gf['label']) ?></strong>
+                  <span class="badge" style="background:#E2E8F0; color:#334155; font-size:11px; font-weight:600;"><span class="js-group-count-badge"><?= $rowCount ?></span> items configured</span>
+                </div>
+                <div class="js-repeated-rows-wrapper" style="display:flex; flex-direction:column; gap:12px;">
+                  <?php if (empty($savedRows)): ?>
+                    <div class="js-empty-group-notice" style="font-size:12px; color:#64748B; font-style:italic; padding:8px 0;">
+                      Set "<?= e(ucwords(str_replace('_', ' ', $drivenBy))) ?>" above to generate rows.
+                    </div>
+                  <?php else: ?>
+                    <?php foreach ($savedRows as $rIdx => $rData): ?>
+                      <div class="js-repeated-row" data-row-index="<?= $rIdx ?>" style="background:#FFFFFF; border:1px solid #E2E8F0; border-radius:6px; padding:12px; display:grid; grid-template-columns:repeat(<?= max(1, count($subFields)) ?>, 1fr); gap:12px; align-items:center;">
+                        <?php foreach ($subFields as $sf): ?>
+                          <div class="field" style="margin:0;">
+                            <label style="font-size:11px; font-weight:600; color:#475569; margin-bottom:4px;"><?= e($sf['label']) ?> #<?= $rIdx + 1 ?> <span class="req">*</span></label>
+                            <input class="input js-repeated-input" type="text" name="<?= e($fKey) ?>[<?= $rIdx ?>][<?= e($sf['key']) ?>]" value="<?= e((string)($rData[$sf['key']] ?? '')) ?>" placeholder="Enter <?= e(strtolower($sf['label'])) ?>" required>
+                          </div>
+                        <?php endforeach; ?>
+                      </div>
+                    <?php endforeach; ?>
+                  <?php endif; ?>
+                </div>
+              </div>
+
+            <?php elseif ($fType === 'bulk_student_list'): ?>
+              <?php
+                $templateKey = $gf['template'] ?? $selectedType;
+              ?>
+              <div style="background:#F0FDF4; border:1px solid #BBF7D0; border-radius:8px; padding:16px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                  <div>
+                    <strong style="color:#166534; font-size:13px;"><?= e($gf['label']) ?></strong>
+                    <div style="font-size:12px; color:#15803D; margin-top:2px;">Upload formatted CSV or Excel (.xlsx) file containing student records with CGPA / status.</div>
+                  </div>
+                  <a href="/bulk-import.php?action=template&module=<?= urlencode($templateKey) ?>" class="btn btn-secondary btn-sm" style="display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:600; text-decoration:none; padding:6px 12px; border-radius:6px; background:#FFFFFF; border:1px solid #86EFAC; color:#166534;">
+                    Download Official Template (.xlsx)
+                  </a>
+                </div>
+                <input class="input" type="file" name="<?= e($fKey) ?>" accept=".csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" <?= $req && empty($editVal) ? 'required' : '' ?> style="background:#FFFFFF;">
+                <?php if (!empty($editVal)): ?>
+                  <div style="font-size:11.5px; color:#15803D; margin-top:6px;">Current file: <strong><?= e(is_array($editVal) ? ($editVal['file_name'] ?? 'Attached') : (string)$editVal) ?></strong></div>
+                <?php endif; ?>
+              </div>
 
             <?php elseif ($fType === 'tel'): ?>
               <input class="input" type="tel" name="<?= e($fKey) ?>" value="<?= e((string)$editVal) ?>" placeholder="<?= e($gf['placeholder'] ?: 'e.g. +91 98765 43210') ?>" <?= $req ? 'required' : '' ?> <?= $disabledAttr ?>>
@@ -4842,5 +4936,250 @@ require __DIR__ . '/inc/header.php';
   </div>
 </div>
 <?php endif; ?>
+
+<script>
+// ATTS Form Studio Dynamic Interactive Engine
+document.addEventListener('DOMContentLoaded', function() {
+  const form = document.querySelector('form.card-body, form[method="post"]');
+  if (!form) return;
+
+  // 1. Live Formula Calculations
+  function evaluateFormulas() {
+    const calcFields = document.querySelectorAll('.js-calc-field');
+    if (!calcFields.length) return;
+
+    // Gather current numeric values from form
+    const values = {};
+    const inputs = form.querySelectorAll('input, select, textarea');
+    inputs.forEach(inp => {
+      const name = inp.getAttribute('name') || inp.getAttribute('data-field-key');
+      if (!name) return;
+      const cleanName = name.replace(/\[.*\]/, '');
+      const rawVal = inp.value ? inp.value.trim() : '';
+      const numVal = parseFloat(rawVal);
+      values[cleanName] = isNaN(numVal) ? 0 : numVal;
+      values[name] = isNaN(numVal) ? 0 : numVal;
+    });
+
+    calcFields.forEach(cf => {
+      const formula = cf.getAttribute('data-formula');
+      if (!formula) return;
+
+      try {
+        // Handle Division by zero explicitly before eval
+        let expr = formula.replace(/\{([a-zA-Z0-9_]+)\}/g, function(match, token) {
+          return '(' + (values[token] !== undefined ? values[token] : 0) + ')';
+        });
+
+        // Check for safe tokens: digits, parentheses, +, -, *, /, ., spaces
+        if (!/^[\d\s\(\)\+\-\*\/\.]*$/.test(expr)) {
+          return;
+        }
+
+        // Division by zero safeguard
+        if (expr.includes('/')) {
+          // Check denominator
+          const divParts = expr.split('/');
+          if (divParts.length > 1) {
+            const denomExpr = divParts[1].replace(/\).*/, '');
+            try {
+              const denomVal = Function('"use strict"; return (' + denomExpr + ')')();
+              if (denomVal <= 0) {
+                cf.value = '0.00';
+                return;
+              }
+            } catch (e) {}
+          }
+        }
+
+        const result = Function('"use strict"; return (' + expr + ')')();
+        if (typeof result === 'number' && !isNaN(result) && isFinite(result)) {
+          const isPct = formula.includes('100') || cf.getAttribute('data-field-key', '').includes('index') || cf.getAttribute('data-field-key', '').includes('percent');
+          if (isPct) {
+            cf.value = result.toFixed(2);
+          } else if (Number.isInteger(result)) {
+            cf.value = result.toString();
+          } else {
+            cf.value = result.toFixed(2);
+          }
+        } else {
+          cf.value = '0.00';
+        }
+      } catch (err) {
+        // Keep previous or show 0.00
+      }
+    });
+  }
+
+  // Trigger calculations on input
+  form.addEventListener('input', evaluateFormulas);
+  form.addEventListener('change', evaluateFormulas);
+  evaluateFormulas(); // Initial run
+
+  // 2. Dynamic Count-Driven Repeated Groups
+  const groupContainers = document.querySelectorAll('.js-repeated-group-container');
+  groupContainers.forEach(container => {
+    const fKey = container.getAttribute('data-field-key');
+    const drivenBy = container.getAttribute('data-driven-by');
+    let subFields = [];
+    try {
+      subFields = JSON.parse(container.getAttribute('data-subfields') || '[]');
+    } catch(e) {}
+
+    if (!drivenBy) return;
+
+    const countInput = form.querySelector('[name="' + drivenBy + '"], [data-field-key="' + drivenBy + '"]');
+    if (!countInput) return;
+
+    const wrapper = container.querySelector('.js-repeated-rows-wrapper');
+    const badge = container.querySelector('.js-group-count-badge');
+
+    function syncRows(interactive) {
+      const targetCount = Math.max(0, parseInt(countInput.value) || 0);
+      const currentRows = wrapper.querySelectorAll('.js-repeated-row');
+      const currentCount = currentRows.length;
+
+      if (targetCount === currentCount) return;
+
+      if (targetCount < currentCount) {
+        // Check if any row to be discarded has entered values
+        if (interactive) {
+          let hasEnteredData = false;
+          for (let i = targetCount; i < currentCount; i++) {
+            const inps = currentRows[i].querySelectorAll('input, select, textarea');
+            inps.forEach(inp => {
+              if (inp.value && inp.value.trim() !== '') hasEnteredData = true;
+            });
+          }
+
+          if (hasEnteredData) {
+            const confirmDiscard = confirm('Decreasing count from ' + currentCount + ' to ' + targetCount + ' will remove populated rows. Continue?');
+            if (!confirmDiscard) {
+              countInput.value = currentCount;
+              return;
+            }
+          }
+        }
+
+        // Remove extra rows
+        for (let i = currentCount - 1; i >= targetCount; i--) {
+          currentRows[i].remove();
+        }
+      } else {
+        // Add new rows
+        const emptyNotice = wrapper.querySelector('.js-empty-group-notice');
+        if (emptyNotice) emptyNotice.remove();
+
+        for (let idx = currentCount; idx < targetCount; idx++) {
+          const rowDiv = document.createElement('div');
+          rowDiv.className = 'js-repeated-row';
+          rowDiv.setAttribute('data-row-index', idx);
+          rowDiv.style.cssText = 'background:#FFFFFF; border:1px solid #E2E8F0; border-radius:6px; padding:12px; display:grid; grid-template-columns:repeat(' + Math.max(1, subFields.length) + ', 1fr); gap:12px; align-items:center;';
+
+          subFields.forEach(sf => {
+            const fieldDiv = document.createElement('div');
+            fieldDiv.className = 'field';
+            fieldDiv.style.margin = '0';
+
+            const label = document.createElement('label');
+            label.style.cssText = 'font-size:11px; font-weight:600; color:#475569; margin-bottom:4px;';
+            label.innerHTML = (sf.label || 'Item') + ' #' + (idx + 1) + ' <span class="req">*</span>';
+
+            const input = document.createElement('input');
+            input.className = 'input js-repeated-input';
+            input.type = 'text';
+            input.name = fKey + '[' + idx + '][' + sf.key + ']';
+            input.placeholder = 'Enter ' + (sf.label || 'value').toLowerCase();
+            input.required = true;
+
+            fieldDiv.appendChild(label);
+            fieldDiv.appendChild(input);
+            rowDiv.appendChild(fieldDiv);
+          });
+
+          wrapper.appendChild(rowDiv);
+        }
+      }
+
+      const finalRows = wrapper.querySelectorAll('.js-repeated-row');
+      if (badge) badge.textContent = finalRows.length;
+
+      if (finalRows.length === 0 && !wrapper.querySelector('.js-empty-group-notice')) {
+        const notice = document.createElement('div');
+        notice.className = 'js-empty-group-notice';
+        notice.style.cssText = 'font-size:12px; color:#64748B; font-style:italic; padding:8px 0;';
+        notice.textContent = 'Set "' + drivenBy.replace(/_/g, ' ') + '" above to generate rows.';
+        wrapper.appendChild(notice);
+      }
+    }
+
+    countInput.addEventListener('input', function() { syncRows(true); });
+    countInput.addEventListener('change', function() { syncRows(true); });
+    syncRows(false); // Initial load without confirm popup
+  });
+
+  // 3. Faculty Select auto-fill Faculty Department
+  const facultySelects = document.querySelectorAll('.js-faculty-select');
+  facultySelects.forEach(fSel => {
+    const targetDeptKey = fSel.getAttribute('data-target-dept') || 'faculty_dept';
+    function updateFacultyDept() {
+      const selectedOpt = fSel.options[fSel.selectedIndex];
+      if (!selectedOpt) return;
+      const dept = selectedOpt.getAttribute('data-dept') || '';
+      const deptInput = form.querySelector('[name="' + targetDeptKey + '"], [data-field-key="' + targetDeptKey + '"]');
+      if (deptInput && dept) {
+        deptInput.value = dept;
+        deptInput.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    }
+    fSel.addEventListener('change', updateFacultyDept);
+    if (fSel.value) updateFacultyDept();
+  });
+
+  // 4. Conditional Fields Controller
+  const condFields = document.querySelectorAll('[data-cond-field]');
+  function updateConditionals() {
+    condFields.forEach(el => {
+      const condField = el.getAttribute('data-cond-field');
+      const condOp = el.getAttribute('data-cond-op') || 'equals';
+      const condVal = (el.getAttribute('data-cond-val') || '').toLowerCase().trim();
+
+      const ctrl = form.querySelector('[name="' + condField + '"], [data-field-key="' + condField + '"]');
+      if (!ctrl) return;
+
+      const currentVal = (ctrl.value || '').toLowerCase().trim();
+      let isVisible = false;
+
+      if (condOp === 'equals') {
+        isVisible = (currentVal === condVal);
+      } else if (condOp === 'not_equals') {
+        isVisible = (currentVal !== condVal && currentVal !== '');
+      } else if (condOp === 'not_empty') {
+        isVisible = (currentVal !== '');
+      }
+
+      el.style.display = isVisible ? '' : 'none';
+
+      // Toggle required attribute on child inputs so validation doesn't block hidden fields
+      const inputs = el.querySelectorAll('input, select, textarea');
+      inputs.forEach(inp => {
+        if (!isVisible) {
+          if (inp.hasAttribute('required')) {
+            inp.setAttribute('data-was-required', '1');
+            inp.removeAttribute('required');
+          }
+        } else {
+          if (inp.getAttribute('data-was-required') === '1') {
+            inp.setAttribute('required', 'required');
+          }
+        }
+      });
+    });
+  }
+
+  form.addEventListener('change', updateConditionals);
+  updateConditionals(); // Initial run
+});
+</script>
 
 <?php require __DIR__ . '/inc/footer.php'; ?>

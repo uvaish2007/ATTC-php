@@ -701,11 +701,11 @@ $facultyDisplayName    = strtoupper(trim($faculty['name']));
     <section class="present-slide active" data-slide-index="1">
       <div class="slide-header">
         <div class="slide-title-wrap">
-          <h2><?= icon('award', 22) ?> <?= e($facultyDisplayName) ?> — FACULTY OVERALL ACHIEVEMENT SUMMARY</h2>
+          <h2><?= icon('award', 22) ?> <?= e($facultyDisplayName) ?> — MY FACULTY OVERALL ACHIEVEMENT SUMMARY</h2>
           <p>Faculty: <strong><?= e($faculty['name']) ?></strong> &bull; Department: <strong><?= e($faculty['department']) ?></strong> &bull; Academic Year: <strong><?= e($academicYear) ?></strong> &bull; Designation: <strong><?= e($faculty['designation']) ?></strong></p>
         </div>
         <div class="slide-badge-wrap">
-          <span class="badge-pill brand"><?= icon('shield', 12) ?> Faculty Scope</span>
+          <span class="badge-pill brand"><?= icon('shield', 12) ?> Personal Faculty Scope</span>
           <span class="badge-pill dept"><?= e($faculty['department']) ?></span>
           <span class="badge-pill year"><?= e($academicYear) ?></span>
         </div>

@@ -28,34 +28,44 @@ function upload_approved_sections_built_in(): array
             'subcategories'=> [],
             'description'  => 'University exam session results, semester statistics, and automatic pass percentage calculations.',
         ],
+        'graduation_index' => [
+            'id'           => 'graduation_index',
+            'order'        => 2,
+            'title'        => 'Graduation Index',
+            'group'        => 'UNIVERSITY AND STUDENT PERFORMANCE',
+            'default_type' => 'gen_graduation_index',
+            'types'        => ['gen_graduation_index'],
+            'subcategories'=> [],
+            'description'  => 'Department graduation index tracking, final year student strength, graduates with and without arrears, backlogs, and CGPA.',
+        ],
         'student_cgpa' => [
             'id'           => 'student_cgpa',
-            'order'        => 2,
-            'title'        => 'Students Secured Above 8.5 CGPA',
+            'order'        => 3,
+            'title'        => 'To Improve II, III & IV Year Students CGPA',
             'group'        => 'UNIVERSITY AND STUDENT PERFORMANCE',
             'default_type' => 'inst_student_cgpa',
             'types'        => ['inst_student_cgpa'],
             'subcategories'=> [],
-            'description'  => 'Identifying and tracking students achieving above 8.5 CGPA across I, II, III, and IV Year.',
+            'description'  => 'Identifying and tracking students achieving targeted CGPA across II, III, and IV Year.',
         ],
         'placement_mnc' => [
             'id'           => 'placement_mnc',
-            'order'        => 3,
-            'title'        => 'Place 2024–25 Batch Students in Top MNCs',
+            'order'        => 4,
+            'title'        => 'Placement',
             'group'        => 'UNIVERSITY AND STUDENT PERFORMANCE',
             'default_type' => 'inst_placement_mnc',
             'types'        => ['inst_placement_mnc', 'placement'],
             'subcategories'=> [
-                'inst_placement_mnc' => 'Top MNCs Placement (2024-25 Batch)',
+                'inst_placement_mnc' => 'Top MNCs Placement',
                 'placement'          => 'Placement Record',
             ],
-            'description'  => '2024–25 batch placements in top multinational companies, compensation, and appointment orders.',
+            'description'  => 'Student placements in top multinational companies, compensation packages, and appointment orders.',
         ],
 
         // ── 2. RESEARCH AND PUBLICATIONS ───────────────────────────────────
         'publications' => [
             'id'           => 'publications',
-            'order'        => 4,
+            'order'        => 5,
             'title'        => 'Quality Publications in Scopus / SCI / Springer / UGC CARE / H-Index',
             'group'        => 'RESEARCH AND PUBLICATIONS',
             'default_type' => 'journal',
@@ -68,7 +78,7 @@ function upload_approved_sections_built_in(): array
         ],
         'books' => [
             'id'           => 'books',
-            'order'        => 5,
+            'order'        => 6,
             'title'        => 'Books Publication — Book / Book Chapter',
             'group'        => 'RESEARCH AND PUBLICATIONS',
             'default_type' => 'book',
@@ -80,7 +90,7 @@ function upload_approved_sections_built_in(): array
         ],
         'patents' => [
             'id'           => 'patents',
-            'order'        => 6,
+            'order'        => 7,
             'title'        => 'Patent / Copyrights',
             'group'        => 'RESEARCH AND PUBLICATIONS',
             'default_type' => 'patent',
@@ -90,7 +100,7 @@ function upload_approved_sections_built_in(): array
         ],
         'sponsored_research' => [
             'id'           => 'sponsored_research',
-            'order'        => 7,
+            'order'        => 8,
             'title'        => 'Sponsored Research Funds / Consultancy Projects (in Lakhs)',
             'group'        => 'RESEARCH AND PUBLICATIONS',
             'default_type' => 'inst_sponsored_research',
@@ -103,7 +113,7 @@ function upload_approved_sections_built_in(): array
         ],
         'research_centre' => [
             'id'           => 'research_centre',
-            'order'        => 8,
+            'order'        => 9,
             'title'        => 'Research Centre Recognition from Anna University',
             'group'        => 'RESEARCH AND PUBLICATIONS',
             'default_type' => 'inst_research_centre',
@@ -113,7 +123,7 @@ function upload_approved_sections_built_in(): array
         ],
         'ipr_programmes' => [
             'id'           => 'ipr_programmes',
-            'order'        => 9,
+            'order'        => 10,
             'title'        => 'Programme on IPR / Higher Studies / Entrepreneurship',
             'group'        => 'RESEARCH AND PUBLICATIONS',
             'default_type' => 'inst_ipr_programmes',
@@ -125,7 +135,7 @@ function upload_approved_sections_built_in(): array
         // ── 3. CERTIFICATIONS, INDUSTRY AND TRAINING ───────────────────────
         'faculty_certifications' => [
             'id'           => 'faculty_certifications',
-            'order'        => 10,
+            'order'        => 11,
             'title'        => 'No. of Online Certification Courses Completed by Faculty',
             'group'        => 'CERTIFICATIONS, INDUSTRY AND TRAINING',
             'default_type' => 'nptel',
@@ -138,7 +148,7 @@ function upload_approved_sections_built_in(): array
         ],
         'mou_interactions' => [
             'id'           => 'mou_interactions',
-            'order'        => 11,
+            'order'        => 12,
             'title'        => 'Industry Interaction / MoU / Industry Supported Lab',
             'group'        => 'CERTIFICATIONS, INDUSTRY AND TRAINING',
             'default_type' => 'mou',
@@ -151,7 +161,7 @@ function upload_approved_sections_built_in(): array
         ],
         'internships' => [
             'id'           => 'internships',
-            'order'        => 12,
+            'order'        => 13,
             'title'        => "Student's Industry Internship (4 Weeks & Above)",
             'group'        => 'CERTIFICATIONS, INDUSTRY AND TRAINING',
             'default_type' => 'internship',
@@ -162,7 +172,7 @@ function upload_approved_sections_built_in(): array
         ],
         'summer_training' => [
             'id'           => 'summer_training',
-            'order'        => 13,
+            'order'        => 14,
             'title'        => 'Summer/Winter Training (Less Than 4 Weeks)',
             'group'        => 'CERTIFICATIONS, INDUSTRY AND TRAINING',
             'default_type' => 'summer_training',
@@ -173,7 +183,7 @@ function upload_approved_sections_built_in(): array
         ],
         'student_projects' => [
             'id'           => 'student_projects',
-            'order'        => 14,
+            'order'        => 15,
             'title'        => 'Quality Student Projects and Publish the Projects on YouTube',
             'group'        => 'CERTIFICATIONS, INDUSTRY AND TRAINING',
             'default_type' => 'inst_student_projects',
@@ -183,7 +193,7 @@ function upload_approved_sections_built_in(): array
         ],
         'faculty_participations' => [
             'id'           => 'faculty_participations',
-            'order'        => 15,
+            'order'        => 16,
             'title'        => 'Faculty Participation in FDP / Training / STTP / Conference',
             'group'        => 'CERTIFICATIONS, INDUSTRY AND TRAINING',
             'default_type' => 'fdp',
@@ -201,7 +211,7 @@ function upload_approved_sections_built_in(): array
         ],
         'society_memberships' => [
             'id'           => 'society_memberships',
-            'order'        => 16,
+            'order'        => 17,
             'title'        => 'Membership in Professional Societies (Student / Faculty)',
             'group'        => 'CERTIFICATIONS, INDUSTRY AND TRAINING',
             'default_type' => 'inst_society_memberships',
@@ -213,7 +223,7 @@ function upload_approved_sections_built_in(): array
         // ── 4. INSTITUTIONAL AND STUDENT ACTIVITIES ────────────────────────
         'newsletters' => [
             'id'           => 'newsletters',
-            'order'        => 17,
+            'order'        => 18,
             'title'        => 'Newsletter',
             'group'        => 'INSTITUTIONAL AND STUDENT ACTIVITIES',
             'default_type' => 'inst_newsletters',
@@ -223,7 +233,7 @@ function upload_approved_sections_built_in(): array
         ],
         'student_certifications' => [
             'id'           => 'student_certifications',
-            'order'        => 18,
+            'order'        => 19,
             'title'        => 'Student Online Certification',
             'group'        => 'INSTITUTIONAL AND STUDENT ACTIVITIES',
             'default_type' => 'inst_student_certifications',
@@ -233,7 +243,7 @@ function upload_approved_sections_built_in(): array
         ],
         'spoken_tutorials' => [
             'id'           => 'spoken_tutorials',
-            'order'        => 19,
+            'order'        => 20,
             'title'        => 'No. of Students Completed IIT-Bombay Spoken Tutorial Courses',
             'group'        => 'INSTITUTIONAL AND STUDENT ACTIVITIES',
             'default_type' => 'inst_spoken_tutorials',
@@ -243,7 +253,7 @@ function upload_approved_sections_built_in(): array
         ],
         'inter_institute' => [
             'id'           => 'inter_institute',
-            'order'        => 20,
+            'order'        => 21,
             'title'        => 'Student Participation in Inter-Institute Events and Awards / Medals',
             'group'        => 'INSTITUTIONAL AND STUDENT ACTIVITIES',
             'default_type' => 'inst_inter_inst_within',
@@ -261,7 +271,7 @@ function upload_approved_sections_built_in(): array
         ],
         'value_added' => [
             'id'           => 'value_added',
-            'order'        => 21,
+            'order'        => 22,
             'title'        => 'No. of Value Added Courses / Hands-on Training Courses',
             'group'        => 'INSTITUTIONAL AND STUDENT ACTIVITIES',
             'default_type' => 'value_added',
@@ -271,7 +281,7 @@ function upload_approved_sections_built_in(): array
         ],
         'sports' => [
             'id'           => 'sports',
-            'order'        => 22,
+            'order'        => 23,
             'title'        => 'Event Participation in Sports — State Level / National Level / Awards',
             'group'        => 'INSTITUTIONAL AND STUDENT ACTIVITIES',
             'default_type' => 'inst_sports_state',
@@ -281,7 +291,7 @@ function upload_approved_sections_built_in(): array
         ],
         'innovation_events' => [
             'id'           => 'innovation_events',
-            'order'        => 23,
+            'order'        => 24,
             'title'        => 'Innovation Events to Be Conducted in Every Department',
             'group'        => 'INSTITUTIONAL AND STUDENT ACTIVITIES',
             'default_type' => 'inst_innovation_events',
@@ -291,7 +301,7 @@ function upload_approved_sections_built_in(): array
         ],
         'iic_activities' => [
             'id'           => 'iic_activities',
-            'order'        => 24,
+            'order'        => 25,
             'title'        => 'IIC Activities',
             'group'        => 'INSTITUTIONAL AND STUDENT ACTIVITIES',
             'default_type' => 'inst_iic_activities',
@@ -301,23 +311,13 @@ function upload_approved_sections_built_in(): array
         ],
         'website_updations' => [
             'id'           => 'website_updations',
-            'order'        => 25,
+            'order'        => 26,
             'title'        => 'Website Updation',
             'group'        => 'INSTITUTIONAL AND STUDENT ACTIVITIES',
             'default_type' => 'inst_website_updations',
             'types'        => ['inst_website_updations'],
             'subcategories'=> [],
             'description'  => 'Institutional and department portal content updates, verification dates, and web references.',
-        ],
-        'google_ratings' => [
-            'id'           => 'google_ratings',
-            'order'        => 26,
-            'title'        => 'Google Rating',
-            'group'        => 'INSTITUTIONAL AND STUDENT ACTIVITIES',
-            'default_type' => 'inst_google_ratings',
-            'types'        => ['inst_google_ratings'],
-            'subcategories'=> [],
-            'description'  => 'Google Rating tracking (validated on 0.0 to 5.0 scale), review counts, and observation dates.',
         ],
         'startups' => [
             'id'           => 'startups',
@@ -339,25 +339,90 @@ function upload_approved_sections_built_in(): array
             'subcategories'=> [],
             'description'  => 'Alumni chapter establishment, reunion meets, networking events, and member participation.',
         ],
-        'awards_recognitions' => [
-            'id'           => 'awards_recognitions',
+        'awards' => [
+            'id'           => 'awards',
             'order'        => 29,
-            'title'        => 'Awards & Recognition',
+            'title'        => 'Awards',
             'group'        => 'INSTITUTIONAL AND STUDENT ACTIVITIES',
             'default_type' => 'inst_awards_recognitions',
             'types'        => ['inst_awards_recognitions'],
-            'subcategories'=> [], // Handled via 8-option dropdown: Dept/Faculty Award, BoS, DC, QP Setting, Reviewer, Resource Person, Others
-            'description'  => 'Department and faculty awards, BoS and DC memberships, question paper setting, reviewer, and resource person roles.',
+            'subcategories'=> [],
+            'description'  => 'Department, faculty, and student awards received from external bodies, government, and recognized agencies.',
+        ],
+        'awards_recognitions' => [
+            'id'           => 'awards_recognitions',
+            'order'        => 30,
+            'title'        => 'Recognition for Faculty / BoS Members / DC Members / QP / Key Setter / Journal Reviewer / Resource Person / Others',
+            'group'        => 'INSTITUTIONAL AND STUDENT ACTIVITIES',
+            'default_type' => 'inst_awards_recognitions',
+            'types'        => ['inst_awards_recognitions'],
+            'subcategories'=> [],
+            'description'  => 'Recognition for faculty, BoS and DC memberships, question paper setting, reviewer, and resource person roles.',
         ],
         'nss_activities' => [
             'id'           => 'nss_activities',
-            'order'        => 30,
+            'order'        => 31,
             'title'        => 'No. of Activities Conducted by NSS / YRC',
             'group'        => 'INSTITUTIONAL AND STUDENT ACTIVITIES',
             'default_type' => 'nss',
             'types'        => ['nss', 'inst_nss_events'],
-            'subcategories'=> [], // Handled via Unit/Type dropdown: NSS, YRC, RRC
+            'subcategories'=> [],
             'description'  => 'Community service programmes, social drives, and awareness campaigns conducted by NSS and YRC.',
+        ],
+
+        // ── 5. EXPANDED ACADEMIC TARGETS & COLLABORATIONS ───────────────────
+        'admission' => [
+            'id'           => 'admission',
+            'order'        => 32,
+            'title'        => 'Admission',
+            'group'        => 'UNIVERSITY AND STUDENT PERFORMANCE',
+            'default_type' => 'gen_admission',
+            'types'        => ['gen_admission'],
+            'subcategories'=> [],
+            'description'  => 'Student admission entry, faculty referral attribution, counselling/management quota, and scholarship categorization.',
+        ],
+        'international_conference' => [
+            'id'           => 'international_conference',
+            'order'        => 33,
+            'title'        => 'International Conference',
+            'group'        => 'RESEARCH AND PUBLICATIONS',
+            'default_type' => 'gen_international_conference',
+            'types'        => ['gen_international_conference'],
+            'subcategories'=> [],
+            'description'  => 'International conference organisation, expert committee members, coordinators, participants, and event reports.',
+        ],
+        'foreign_language' => [
+            'id'           => 'foreign_language',
+            'order'        => 34,
+            'title'        => 'Implementing Foreign Language',
+            'group'        => 'CERTIFICATIONS, INDUSTRY AND TRAINING',
+            'default_type' => 'gen_foreign_language',
+            'types'        => ['gen_foreign_language'],
+            'subcategories'=> [],
+            'description'  => 'Foreign language programme implementation (German, Japanese, French, etc.), student enrollment, and partner collaborations.',
+        ],
+        'international_university_collab' => [
+            'id'           => 'international_university_collab',
+            'order'        => 35,
+            'title'        => 'International University Collaboration',
+            'group'        => 'CERTIFICATIONS, INDUSTRY AND TRAINING',
+            'default_type' => 'gen_international_university_collab',
+            'types'        => ['gen_international_university_collab'],
+            'subcategories'=> [],
+            'description'  => 'MoU with foreign universities, international collaborations, validity periods, joint activities, and student exchange.',
+        ],
+
+        // ── Inactive Metrics (Preserved Historical Configuration) ───────────
+        'google_ratings' => [
+            'id'           => 'google_ratings',
+            'order'        => 99,
+            'status'       => 0,
+            'title'        => 'Google Rating',
+            'group'        => 'INSTITUTIONAL AND STUDENT ACTIVITIES',
+            'default_type' => 'inst_google_ratings',
+            'types'        => ['inst_google_ratings'],
+            'subcategories'=> [],
+            'description'  => 'Google Rating tracking (validated on 0.0 to 5.0 scale), review counts, and observation dates.',
         ],
     ];
 
@@ -558,8 +623,14 @@ function resolve_upload_section(?string $sectionId = null, ?string $typeId = nul
             'inst_college_rank'           => ['upercent', 'inst_pass_percentage'],
             'inst_student_rank'           => ['upercent', 'inst_pass_percentage'],
             'inst_student_cgpa'           => ['student_cgpa', 'inst_student_cgpa'],
-            'inst_placement_mnc'          => ['placement_mnc', 'inst_placement_mnc'],
-            'placement'                   => ['placement_mnc', 'placement'],
+            'inst_placement_mnc'                  => ['placement_mnc', 'inst_placement_mnc'],
+            'placement'                           => ['placement_mnc', 'placement'],
+            'awards'                              => ['awards', 'inst_awards_recognitions'],
+            'gen_graduation_index'                => ['graduation_index', 'gen_graduation_index'],
+            'gen_admission'                       => ['admission', 'gen_admission'],
+            'gen_international_conference'         => ['international_conference', 'gen_international_conference'],
+            'gen_foreign_language'                => ['foreign_language', 'gen_foreign_language'],
+            'gen_international_university_collab' => ['international_university_collab', 'gen_international_university_collab'],
         ];
 
         if (isset($legacyMap[$typeId])) {

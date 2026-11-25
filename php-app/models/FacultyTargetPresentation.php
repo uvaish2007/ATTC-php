@@ -295,6 +295,75 @@ function faculty_format_record_row(string $catKey, array $raw): array
 }
 
 /**
+ * Resolves the authorized faculty profile for the authenticated user.
+ * Supports Faculty and Coordinator accounts.
+ *
+ * Enforces server-side validation against the users table.
+ * If a Coordinator cannot be mapped to a valid faculty identity or department,
+ * returns null so caller can return a safe 403 error.
+ */
+function resolve_faculty_presentation_profile(array $user): ?array
+{
+    $pdo = db();
+    $userId = (int) ($user['id'] ?? 0);
+    if ($userId <= 0) {
+        return null;
+    }
+
+    // Refresh authenticated user from live database
+    $stmt = $pdo->prepare("SELECT id, name, email, department, role, phone, status FROM users WHERE id = ?");
+    $stmt->execute([$userId]);
+    $dbUser = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$dbUser) {
+        return null;
+    }
+
+    $role = (string) ($dbUser['role'] ?? '');
+    if (!in_array($role, ['Faculty', 'Coordinator'], true)) {
+        return null;
+    }
+
+    $targetFaculty = $dbUser;
+
+    // If Coordinator, check if there is an explicit linked faculty account
+    if ($role === 'Coordinator') {
+        // Check if there is a separate faculty user with identical email in the same department
+        if (!empty($dbUser['email'])) {
+            $linkStmt = $pdo->prepare("SELECT id, name, email, department, role, phone, status FROM users WHERE email = ? AND role = 'Faculty' AND id != ? LIMIT 1");
+            $linkStmt->execute([$dbUser['email'], $dbUser['id']]);
+            $linked = $linkStmt->fetch(PDO::FETCH_ASSOC);
+            if ($linked && !empty($linked['id']) && !empty($linked['department'])) {
+                $targetFaculty = $linked;
+            }
+        }
+    }
+
+    $dept = trim((string) ($targetFaculty['department'] ?? ''));
+    if ($dept === '') {
+        return null;
+    }
+
+    $facultyId = (int) $targetFaculty['id'];
+    $designation = trim((string) ($targetFaculty['designation'] ?? ''));
+    if ($designation === '') {
+        $designation = ($targetFaculty['role'] === 'Coordinator')
+            ? 'Department Coordinator'
+            : (($targetFaculty['role'] === 'HoD') ? 'Head of Department' : 'Assistant Professor');
+    }
+
+    return [
+        'id'          => $facultyId,
+        'user_id'     => $userId,
+        'name'        => (string) ($targetFaculty['name'] ?? 'Faculty Member'),
+        'email'       => (string) ($targetFaculty['email'] ?? ''),
+        'department'  => $dept,
+        'role'        => (string) ($targetFaculty['role'] ?? $role),
+        'designation' => $designation,
+        'phone'       => (string) ($targetFaculty['phone'] ?? ''),
+    ];
+}
+
+/**
  * Gathers the complete authorized dataset for the individual Faculty Achievement Presentation.
  * Scoped strictly to $user['id'] and the given $academicYear.
  */
@@ -339,10 +408,31 @@ function faculty_target_presentation_dataset(array $user, string $academicYear):
 
     $activeCategorySlides = [];
 
+    $hasJournalAuthors = function_exists('publication_authors_ready') && publication_authors_ready('journal');
+    $hasBookAuthors    = function_exists('publication_authors_ready') && publication_authors_ready('book');
+
     foreach ($metricsDef as $catKey => $m) {
         $table = $m['table'];
-        $sql = "SELECT * FROM `{$table}` WHERE created_by = ?";
-        $params = [$userId];
+        $params = [];
+
+        if ($catKey === 'journals' && $hasJournalAuthors) {
+            $sql = "SELECT DISTINCT p.* FROM `journal_publications` p
+                    LEFT JOIN `journal_authors` pa ON pa.journal_id = p.id
+                    WHERE (p.created_by = ? OR pa.user_id = ?)";
+            $params = [$userId, $userId];
+        } elseif ($catKey === 'books' && $hasBookAuthors) {
+            $sql = "SELECT DISTINCT p.* FROM `book_publications` p
+                    LEFT JOIN `book_authors` pa ON pa.book_id = p.id
+                    WHERE (p.created_by = ? OR pa.user_id = ?)";
+            $params = [$userId, $userId];
+        } elseif ($catKey === 'nptel' && function_exists('nptel_faculty_owner_sql')) {
+            $ownerSql = nptel_faculty_owner_sql();
+            $sql = "SELECT * FROM `nptel` WHERE {$ownerSql} = ?";
+            $params = [$userId];
+        } else {
+            $sql = "SELECT * FROM `{$table}` WHERE created_by = ?";
+            $params = [$userId];
+        }
 
         if (!empty($m['where'])) {
             $sql .= " AND ({$m['where']})";

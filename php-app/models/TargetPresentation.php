@@ -138,13 +138,37 @@ function section_metadata_map(): array
             'unit'     => 'Chapters / Meets',
             'keywords' => ['ALUMNI'],
         ],
+        'awards' => [
+            'unit'     => 'Awards',
+            'keywords' => ['AWARDS', 'AWARD'],
+        ],
         'awards_recognitions' => [
             'unit'     => 'Recognitions',
-            'keywords' => ['RECOGNITION', 'BOS/DC', 'QP/KEY SETTER', 'REVIEWER', 'RESOURCE PERSON', 'AWARDS & RECOGNITION', 'AWARDS'],
+            'keywords' => ['RECOGNITION', 'BOS/DC', 'QP/KEY SETTER', 'REVIEWER', 'RESOURCE PERSON'],
         ],
         'nss_activities' => [
             'unit'     => 'Activities',
             'keywords' => ['NSS', 'YRC', 'RRC'],
+        ],
+        'graduation_index' => [
+            'unit'     => '%',
+            'keywords' => ['GRADUATION INDEX', 'GRADUATION'],
+        ],
+        'admission' => [
+            'unit'     => 'Admissions',
+            'keywords' => ['ADMISSION', 'STUDENT ADMISSION'],
+        ],
+        'international_conference' => [
+            'unit'     => 'Conferences',
+            'keywords' => ['INTERNATIONAL CONFERENCE', 'CONFERENCE'],
+        ],
+        'foreign_language' => [
+            'unit'     => 'Registrations',
+            'keywords' => ['FOREIGN LANGUAGE', 'IMPLEMENTING FOREIGN LANGUAGE'],
+        ],
+        'international_university_collab' => [
+            'unit'     => 'Collaborations',
+            'keywords' => ['UNIVERSITY COLLABORATION', 'INTERNATIONAL UNIVERSITY COLLABORATION', 'INTERNATIONAL COLLABORATION'],
         ],
     ];
 
@@ -152,9 +176,9 @@ function section_metadata_map(): array
 }
 
 /**
- * Checks if a target metric string matches a specific section id.
+ * Checks if a target metric string matches a specific section id or title.
  */
-function section_matches_metric(string $metric, string $sectionId, array $sectionTypes = []): bool
+function section_matches_metric(string $metric, string $sectionId, array $sectionTypes = [], ?string $secTitle = null): bool
 {
     $m = strtoupper(trim($metric));
     if ($m === '') {
@@ -167,6 +191,24 @@ function section_matches_metric(string $metric, string $sectionId, array $sectio
             if (strpos($m, $kw) !== false) {
                 return true;
             }
+        }
+    }
+
+    if (strcasecmp($m, $sectionId) === 0 || strpos($m, strtoupper($sectionId)) !== false) {
+        return true;
+    }
+
+    if ($secTitle !== null && $secTitle !== '') {
+        $st = strtoupper(trim($secTitle));
+        if ($st !== '' && (strpos($m, $st) !== false || strpos($st, $m) !== false)) {
+            return true;
+        }
+    }
+
+    foreach ($sectionTypes as $stKey) {
+        $stk = strtoupper(trim((string)$stKey));
+        if ($stk !== '' && (strpos($m, $stk) !== false || strpos($stk, $m) !== false)) {
+            return true;
         }
     }
 
@@ -205,10 +247,18 @@ function target_presentation_classify(array $target): string
  * Gathers the complete, authorized dataset for the Targets Presentation.
  * Always resolves against the centralized Admin-controlled Active Academic Year.
  */
-function targets_presentation_dataset(array $user): array
+function targets_presentation_dataset(array $user, ?string $academicYear = null): array
 {
-    // Centralized active academic year — never overridden by client input
-    $activeYear = active_academic_year();
+    // Synchronize Academic Year with centralized Admin-controlled system
+    if ($academicYear !== null && preg_match('/^(\d{4})-(\d{4})$/', $academicYear, $ym)) {
+        $academicYear = $ym[1] . '-' . substr($ym[2], -2);
+    }
+    $allowedYears = function_exists('academic_years') ? academic_years() : [];
+    if ($academicYear !== null && $academicYear !== '' && in_array($academicYear, $allowedYears, true)) {
+        $activeYear = $academicYear;
+    } else {
+        $activeYear = active_academic_year();
+    }
 
     // Respect user scope
     $userRole   = $user['role'] ?? 'Faculty';
@@ -299,9 +349,17 @@ function targets_presentation_dataset(array $user): array
         $classifiedTargets[] = $tItem;
 
         // Group by Department
-        if (!isset($byDepartment[$dept])) {
-            $byDepartment[$dept] = [
-                'department'          => $dept,
+        $matchedDept = $dept;
+        foreach ($deptNames as $dName) {
+            if (department_names_match($dept, $dName)) {
+                $matchedDept = $dName;
+                break;
+            }
+        }
+
+        if (!isset($byDepartment[$matchedDept])) {
+            $byDepartment[$matchedDept] = [
+                'department'          => $matchedDept,
                 'targets_count'       => 0,
                 'target_fixed'        => 0,
                 'achieved_value'      => 0,
@@ -312,17 +370,17 @@ function targets_presentation_dataset(array $user): array
                 'targets'             => [],
             ];
         }
-        $byDepartment[$dept]['targets_count']++;
-        $byDepartment[$dept]['target_fixed']   += $targetVal;
-        $byDepartment[$dept]['achieved_value'] += $achievedVal;
+        $byDepartment[$matchedDept]['targets_count']++;
+        $byDepartment[$matchedDept]['target_fixed']   += $targetVal;
+        $byDepartment[$matchedDept]['achieved_value'] += $achievedVal;
         if ($classification === 'Achieved') {
-            $byDepartment[$dept]['achieved_count']++;
+            $byDepartment[$matchedDept]['achieved_count']++;
         } elseif ($classification === 'Not Completed') {
-            $byDepartment[$dept]['not_completed_count']++;
+            $byDepartment[$matchedDept]['not_completed_count']++;
         } else {
-            $byDepartment[$dept]['in_progress_count']++;
+            $byDepartment[$matchedDept]['in_progress_count']++;
         }
-        $byDepartment[$dept]['targets'][] = $tItem;
+        $byDepartment[$matchedDept]['targets'][] = $tItem;
     }
 
     // Compute Department Attainment %
@@ -334,63 +392,45 @@ function targets_presentation_dataset(array $user): array
     unset($d);
 
     // =========================================================================
-    // BUILD THE AUTHORITATIVE 30 CONFIGURED SECTIONS (from upload_approved_sections)
+    // BUILD THE AUTHORITATIVE CONFIGURED SECTIONS (from upload_approved_sections)
     // =========================================================================
-    $approvedSections = upload_approved_sections();
+    $approvedSections = upload_approved_sections($userRole, true);
     $metaMap          = section_metadata_map();
     $recordTypesDef   = record_types();
     $sections30       = [];
     $totalUploadedRecords = 0;
 
     foreach ($approvedSections as $secId => $sec) {
-        $order = (int) $sec['order'];
+        $order = (int) ($sec['order'] ?? count($sections30) + 1);
         $unit  = $metaMap[$secId]['unit'] ?? 'Records';
+
+        $isPlacement = ($secId === 'placement_mnc' || strcasecmp(trim((string)($sec['title'] ?? '')), 'Placement') === 0 || strpos((string)($sec['title'] ?? ''), 'Placement') !== false);
+        $displayTitle = $isPlacement ? 'Placement' : (string) ($sec['title'] ?? 'Target Section');
+        $displaySubtitle = $isPlacement ? 'Placement of Students in Top MNCs' : (string) ($sec['description'] ?? '');
+        $isPercentageMetric = ($unit === '%' || $secId === 'upercent');
+        $isFinancialMetric = (strpos($unit, 'Lakh') !== false || $secId === 'sponsored_research');
 
         // 1. Find matching targets in rawTargets for this section
         $secTargets = [];
         foreach ($rawTargets as $rt) {
-            if (section_matches_metric((string) ($rt['metric'] ?? ''), $secId, $sec['types'])) {
+            if (section_matches_metric((string) ($rt['metric'] ?? ''), $secId, $sec['types'] ?? [], (string) ($sec['title'] ?? ''))) {
                 $secTargets[] = $rt;
             }
         }
 
-        $secFixed    = 0;
-        $secAchieved = 0;
-        $secDeadlines = [];
-        $secByDept   = [];
-
-        foreach ($secTargets as $st) {
-            $tVal = (int) ($st['target_value'] ?? 0);
-            $aVal = (int) ($st['achieved_value'] ?? 0);
-            $dVal = !empty($st['target_deadline']) ? trim((string) $st['target_deadline']) : null;
-            $sDept = trim((string) ($st['department'] ?? 'General'));
-
-            $secFixed += $tVal;
-            $secAchieved += $aVal;
-            if ($dVal && !in_array($dVal, $secDeadlines, true)) {
-                $secDeadlines[] = $dVal;
-            }
-
-            if (!isset($secByDept[$sDept])) {
-                $secByDept[$sDept] = [
-                    'department'     => $sDept,
-                    'target_fixed'   => 0,
-                    'achieved_value' => 0,
-                    'attainment_pct' => 0.0,
-                ];
-            }
-            $secByDept[$sDept]['target_fixed']   += $tVal;
-            $secByDept[$sDept]['achieved_value'] += $aVal;
-        }
-
-        // 2. Fetch actual approved records from database for this section's types in active year
+        // 2. Fetch actual approved records from database for this section across departments
+        $deptRecordCounts = [];
         $uploadedRecords = [];
-        foreach ($sec['types'] as $tKey) {
+        $typesList = (array) ($sec['types'] ?? []);
+        foreach ($typesList as $tKey) {
             if (!isset($recordTypesDef[$tKey])) {
                 continue;
             }
             $tInfo = $recordTypesDef[$tKey];
-            $table = $tInfo['table'];
+            $table = $tInfo['table'] ?? '';
+            if ($table === '') {
+                continue;
+            }
 
             try {
                 $cols = target_record_table_columns($table);
@@ -400,12 +440,43 @@ function targets_presentation_dataset(array $user): array
                 $hasYear = in_array('academic_year', $cols, true);
                 $hasDept = in_array('department', $cols, true);
 
+                $isGeneric = ($table === 'generic_metric_records');
+                $metricKeyFilter = $tInfo['metric_key'] ?? ($sec['id'] ?? null);
+
+                if ($hasDept) {
+                    $sqlGroup = "SELECT department, COUNT(*) as cnt FROM `{$table}` WHERE status = 'Approved'";
+                    $argsGroup = [];
+                    if ($isGeneric && $metricKeyFilter) {
+                        $sqlGroup .= " AND metric_key = ?";
+                        $argsGroup[] = $metricKeyFilter;
+                    }
+                    if ($hasYear) {
+                        $sqlGroup .= " AND academic_year = ?";
+                        $argsGroup[] = $activeYear;
+                    }
+                    if ($deptScope) {
+                        $sqlGroup .= " AND department = ?";
+                        $argsGroup[] = $deptScope;
+                    }
+                    $sqlGroup .= " GROUP BY department";
+                    $gStmt = db()->prepare($sqlGroup);
+                    $gStmt->execute($argsGroup);
+                    $gRows = $gStmt->fetchAll(PDO::FETCH_KEY_PAIR);
+                    foreach ($gRows as $dK => $cnt) {
+                        $deptRecordCounts[$dK] = ($deptRecordCounts[$dK] ?? 0) + (int) $cnt;
+                    }
+                }
+
                 $sql = "SELECT r.*, u.name AS approver_name, creator.name AS creator_name
                           FROM `{$table}` r
                           LEFT JOIN users u ON r.approved_by = u.id
                           LEFT JOIN users creator ON r.created_by = creator.id
                          WHERE r.status = 'Approved'";
                 $args = [];
+                if ($isGeneric && $metricKeyFilter) {
+                    $sql .= " AND r.metric_key = ?";
+                    $args[] = $metricKeyFilter;
+                }
                 if ($hasYear) {
                     $sql .= " AND r.academic_year = ?";
                     $args[] = $activeYear;
@@ -437,25 +508,139 @@ function targets_presentation_dataset(array $user): array
 
         $totalUploadedRecords += count($uploadedRecords);
 
-        // If targets didn't register achieved yet, but actual approved uploaded records exist, count them
-        if (count($uploadedRecords) > 0 && $secAchieved < count($uploadedRecords)) {
-            $secAchieved = max($secAchieved, count($uploadedRecords));
+        // 3. Construct ALL DEPARTMENT DATA for every configured department
+        $allDeptData = [];
+        $secFixed = 0;
+        $secAchieved = 0;
+        $secDeadlines = [];
+        $configuredTargetDeptsCount = 0;
+
+        foreach ($deptNames as $dName) {
+            $deptSecTargets = array_filter($secTargets, function($t) use ($dName) {
+                $tDept = trim((string) ($t['department'] ?? ''));
+                return department_names_match($tDept, $dName);
+            });
+
+            $hasTarget = !empty($deptSecTargets);
+            $dTargetFixed = 0;
+            $dAchieved = 0;
+            $dDeadlines = [];
+            $dStatuses = [];
+
+            if ($hasTarget) {
+                $configuredTargetDeptsCount++;
+                foreach ($deptSecTargets as $st) {
+                    $dTargetFixed += (float) ($st['target_value'] ?? 0);
+                    $dAchieved    += (float) ($st['achieved_value'] ?? 0);
+                    if (!empty($st['target_deadline'])) {
+                        $dDeadlines[] = trim((string) $st['target_deadline']);
+                    }
+                    if (!empty($st['status'])) {
+                        $dStatuses[] = trim((string) $st['status']);
+                    }
+                }
+            }
+
+            // Sync from approved table records if higher
+            $recCount = 0;
+            foreach ($deptRecordCounts as $dKey => $cnt) {
+                if (department_names_match($dKey, $dName)) {
+                    $recCount += $cnt;
+                }
+            }
+            if ($recCount > 0 && $dAchieved < $recCount) {
+                $dAchieved = max($dAchieved, (float) $recCount);
+            }
+
+            $secFixed += $dTargetFixed;
+            $secAchieved += $dAchieved;
+            foreach ($dDeadlines as $dl) {
+                if (!in_array($dl, $secDeadlines, true)) {
+                    $secDeadlines[] = $dl;
+                }
+            }
+
+            // Calculate attainment and remaining
+            $dAttainmentPct = null;
+            $dRemaining = null;
+            $dStatus = 'No target configured';
+
+            if ($hasTarget) {
+                if ($dTargetFixed > 0) {
+                    $dAttainmentPct = min(100.0, round(($dAchieved / $dTargetFixed) * 100, 1));
+                } else {
+                    $dAttainmentPct = ($dAchieved > 0) ? 100.0 : 0.0;
+                }
+                $dRemaining = max(0, (int) round($dTargetFixed - $dAchieved));
+
+                $today = date('Y-m-d');
+                if ($dTargetFixed > 0 && $dAchieved >= $dTargetFixed) {
+                    $dStatus = 'Achieved';
+                } elseif (!empty($dDeadlines) && max($dDeadlines) < $today && ($dTargetFixed === 0 || $dAchieved < $dTargetFixed)) {
+                    $dStatus = 'Not Completed';
+                } else {
+                    $dStatus = 'Pending / In Progress';
+                }
+            }
+
+            $allDeptData[] = [
+                'department'     => $dName,
+                'has_target'     => $hasTarget,
+                'target_fixed'   => $dTargetFixed,
+                'achieved_value' => $dAchieved,
+                'remaining'      => $dRemaining,
+                'attainment_pct' => $dAttainmentPct,
+                'status'         => $dStatus,
+                'deadline'       => !empty($dDeadlines) ? max($dDeadlines) : null,
+            ];
         }
 
-        // Compute attainment
-        $pct = ($secFixed > 0)
+        // 4. Calculate mathematically valid Totals for the section
+        if ($isPercentageMetric) {
+            $avgFixed = ($configuredTargetDeptsCount > 0) ? round($secFixed / $configuredTargetDeptsCount, 1) : 0.0;
+            $overallAttainment = ($avgFixed > 0) ? min(100.0, round(($secAchieved / $avgFixed) * 100, 1)) : 0.0;
+            $secTotals = [
+                'target_fixed'      => $avgFixed,
+                'target_fixed_text' => $avgFixed . '%',
+                'achieved_value'    => $secAchieved,
+                'achieved_text'     => $secAchieved . '%',
+                'remaining'         => max(0.0, round($avgFixed - $secAchieved, 1)),
+                'remaining_text'    => max(0.0, round($avgFixed - $secAchieved, 1)) . '%',
+                'attainment_pct'    => $overallAttainment,
+                'is_percentage'     => true,
+            ];
+        } elseif ($isFinancialMetric) {
+            $overallAttainment = ($secFixed > 0) ? min(100.0, round(($secAchieved / $secFixed) * 100, 1)) : ($secAchieved > 0 ? 100.0 : 0.0);
+            $secTotals = [
+                'target_fixed'      => $secFixed,
+                'target_fixed_text' => number_format($secFixed, 1) . ' Lakhs',
+                'achieved_value'    => $secAchieved,
+                'achieved_text'     => number_format($secAchieved, 1) . ' Lakhs',
+                'remaining'         => max(0.0, round($secFixed - $secAchieved, 1)),
+                'remaining_text'    => number_format(max(0.0, round($secFixed - $secAchieved, 1)), 1) . ' Lakhs',
+                'attainment_pct'    => $overallAttainment,
+                'is_percentage'     => false,
+            ];
+        } else {
+            $overallAttainment = ($secFixed > 0) ? min(100.0, round(($secAchieved / $secFixed) * 100, 1)) : ($secAchieved > 0 ? 100.0 : 0.0);
+            $secTotals = [
+                'target_fixed'      => $secFixed,
+                'target_fixed_text' => number_format($secFixed) . ' ' . $unit,
+                'achieved_value'    => $secAchieved,
+                'achieved_text'     => number_format($secAchieved) . ' ' . $unit,
+                'remaining'         => max(0, (int) round($secFixed - $secAchieved)),
+                'remaining_text'    => number_format(max(0, (int) round($secFixed - $secAchieved))) . ' ' . $unit,
+                'attainment_pct'    => $overallAttainment,
+                'is_percentage'     => false,
+            ];
+        }
+
+        // Section Attainment %
+        $secPct = ($secFixed > 0)
             ? min(100.0, round(($secAchieved / $secFixed) * 100, 1))
             : ($secAchieved > 0 ? 100.0 : 0.0);
 
-        // Compute dept attainment
-        foreach ($secByDept as &$sd) {
-            $stf = $sd['target_fixed'];
-            $sav = $sd['achieved_value'];
-            $sd['attainment_pct'] = ($stf > 0) ? min(100.0, round(($sav / $stf) * 100, 1)) : ($sav > 0 ? 100.0 : 0.0);
-        }
-        unset($sd);
-
-        // Classification
+        // Section Classification
         $today = date('Y-m-d');
         if ($secFixed > 0 && $secAchieved >= $secFixed) {
             $classification = 'Achieved';
@@ -465,25 +650,127 @@ function targets_presentation_dataset(array $user): array
             $classification = 'Pending / In Progress';
         }
 
-        $sections30[$order] = [
-            'id'               => $secId,
-            'order'            => $order,
-            'title'            => $sec['title'],
-            'group'            => $sec['group'],
-            'description'      => $sec['description'],
-            'unit'             => $unit,
-            'target_fixed'     => $secFixed,
-            'achieved_value'   => $secAchieved,
-            'attainment_pct'   => $pct,
-            'remaining'        => max(0, $secFixed - $secAchieved),
-            'classification'   => $classification,
-            'deadlines'        => $secDeadlines,
-            'targets_count'    => count($secTargets),
-            'by_department'    => $secByDept,
-            'uploaded_records' => $uploadedRecords,
-            'total_records'    => count($uploadedRecords),
+        // 5. Calculate TOP 3 DEPARTMENTS for this section
+        $eligibleDepts = array_filter($allDeptData, function($dr) {
+            return ($dr['has_target'] && ($dr['target_fixed'] > 0 || $dr['achieved_value'] > 0)) || (!$dr['has_target'] && $dr['achieved_value'] > 0);
+        });
+
+        usort($eligibleDepts, function($a, $b) {
+            $aPct = $a['attainment_pct'] ?? -1.0;
+            $bPct = $b['attainment_pct'] ?? -1.0;
+            if ($bPct !== $aPct) {
+                return ($bPct <=> $aPct);
+            }
+            if ($b['achieved_value'] !== $a['achieved_value']) {
+                return ($b['achieved_value'] <=> $a['achieved_value']);
+            }
+            if ($b['target_fixed'] !== $a['target_fixed']) {
+                return ($b['target_fixed'] <=> $a['target_fixed']);
+            }
+            return strcasecmp($a['department'], $b['department']);
+        });
+
+        $top3 = [];
+        for ($i = 0; $i < 3; $i++) {
+            if (isset($eligibleDepts[$i])) {
+                $d = $eligibleDepts[$i];
+                $tfText = $d['has_target']
+                    ? (is_numeric($d['target_fixed']) && floor($d['target_fixed']) == $d['target_fixed'] ? number_format((int)$d['target_fixed']) : number_format($d['target_fixed'], 1))
+                    : 'No target';
+                $avText = (is_numeric($d['achieved_value']) && floor($d['achieved_value']) == $d['achieved_value']) ? number_format((int)$d['achieved_value']) : number_format($d['achieved_value'], 1);
+                if ($isPercentageMetric) {
+                    $tfText .= '%';
+                    $avText .= '%';
+                } elseif ($isFinancialMetric) {
+                    $tfText .= ' L';
+                    $avText .= ' L';
+                }
+
+                $top3[] = [
+                    'rank'              => $i + 1,
+                    'department'        => $d['department'],
+                    'target_fixed'      => $d['target_fixed'],
+                    'target_fixed_text' => $tfText,
+                    'achieved_value'    => $d['achieved_value'],
+                    'achieved_text'     => $avText,
+                    'attainment_pct'    => $d['attainment_pct'],
+                    'is_empty'          => false,
+                ];
+            } else {
+                $top3[] = [
+                    'rank'              => $i + 1,
+                    'department'        => '—',
+                    'target_fixed'      => 0,
+                    'target_fixed_text' => '—',
+                    'achieved_value'    => 0,
+                    'achieved_text'     => '—',
+                    'attainment_pct'    => null,
+                    'is_empty'          => true,
+                ];
+            }
+        }
+
+        // Backward compatibility map for by_department
+        $secByDept = [];
+        foreach ($allDeptData as $dr) {
+            if ($dr['has_target'] || $dr['achieved_value'] > 0) {
+                $secByDept[$dr['department']] = [
+                    'department'     => $dr['department'],
+                    'target_fixed'   => $dr['target_fixed'],
+                    'achieved_value' => $dr['achieved_value'],
+                    'attainment_pct' => $dr['attainment_pct'] ?? 0.0,
+                ];
+            }
+        }
+
+        $sections30[$secId] = [
+            'id'                  => $secId,
+            'order'               => $order,
+            'metric_id'           => (int)($sec['metric_id'] ?? 0),
+            'title'               => $sec['title'] ?? 'Target Section',
+            'display_title'       => $displayTitle,
+            'display_subtitle'    => $displaySubtitle,
+            'group'               => $sec['group'] ?? 'INSTITUTIONAL TARGETS',
+            'description'         => $sec['description'] ?? '',
+            'unit'                => $unit,
+            'is_percentage'       => $isPercentageMetric,
+            'is_financial'        => $isFinancialMetric,
+            'target_fixed'        => $secFixed,
+            'achieved_value'      => $secAchieved,
+            'attainment_pct'      => $secPct,
+            'remaining'           => max(0, (int) round($secFixed - $secAchieved)),
+            'classification'      => $classification,
+            'deadlines'           => $secDeadlines,
+            'targets_count'       => count($secTargets),
+            'by_department'       => $secByDept,
+            'all_department_data' => $allDeptData,
+            'top3_departments'    => $top3,
+            'totals'              => $secTotals,
+            'uploaded_records'    => $uploadedRecords,
+            'total_records'       => count($uploadedRecords),
         ];
     }
+
+    // Sort enabled metrics dynamically by display_order ASC, then metric_id ASC, then key ASC
+    $sectionsList = array_values($sections30);
+    usort($sectionsList, function($a, $b) {
+        $aOrder = (int)($a['order'] ?? 0);
+        $bOrder = (int)($b['order'] ?? 0);
+        if ($aOrder !== $bOrder) {
+            return $aOrder <=> $bOrder;
+        }
+        $aId = (int)($a['metric_id'] ?? 0);
+        $bId = (int)($b['metric_id'] ?? 0);
+        if ($aId !== $bId) {
+            return $aId <=> $bId;
+        }
+        return strcasecmp((string)($a['id'] ?? ''), (string)($b['id'] ?? ''));
+    });
+    foreach ($sectionsList as $sSeq => &$sSec) {
+        $sSec['serial_num'] = $sSeq + 1;
+    }
+    unset($sSec);
+    $sections30 = $sectionsList;
 
     // Overall Attainment %
     $overallAttainmentPct = ($totalTargetFixed > 0)
@@ -507,11 +794,55 @@ function targets_presentation_dataset(array $user): array
         if ($b['achieved_value'] !== $a['achieved_value']) {
             return ($b['achieved_value'] <=> $a['achieved_value']);
         }
-        return ($b['targets_count'] <=> $a['targets_count']);
+        if ($b['targets_count'] !== $a['targets_count']) {
+            return ($b['targets_count'] <=> $a['targets_count']);
+        }
+        return strcasecmp($a['department'], $b['department']);
     });
 
-    $topDepartments = array_slice(array_values($activeDepts), 0, 3);
-    $allDepartments = array_values($activeDepts);
+    $rankedDepts = array_values($activeDepts);
+    $topDepartments = [];
+    for ($i = 0; $i < 3; $i++) {
+        if (isset($rankedDepts[$i])) {
+            $row = $rankedDepts[$i];
+            $row['rank'] = $i + 1;
+            $row['is_empty'] = false;
+            $topDepartments[] = $row;
+        } else {
+            $topDepartments[] = [
+                'rank'                => $i + 1,
+                'department'          => '—',
+                'target_fixed'        => 0,
+                'achieved_value'      => 0,
+                'targets_count'       => 0,
+                'achieved_count'      => 0,
+                'in_progress_count'   => 0,
+                'not_completed_count' => 0,
+                'attainment_pct'      => null,
+                'is_empty'            => true,
+            ];
+        }
+    }
+
+    // ALL DEPARTMENT CONTRIBUTIONS: All 17 departments from $deptNames
+    $allDepartments = [];
+    foreach ($deptNames as $dName) {
+        if (isset($byDepartment[$dName])) {
+            $allDepartments[] = $byDepartment[$dName];
+        } else {
+            $allDepartments[] = [
+                'department'          => $dName,
+                'targets_count'       => 0,
+                'target_fixed'        => 0,
+                'achieved_value'      => 0,
+                'achieved_count'      => 0,
+                'in_progress_count'   => 0,
+                'not_completed_count' => 0,
+                'attainment_pct'      => null,
+                'targets'             => [],
+            ];
+        }
+    }
 
     // Summary statistics object
     $summary = [
@@ -702,11 +1033,18 @@ function department_presentation_dataset(string $department, array $user): array
             }
             $hasYear = in_array('academic_year', $cols, true);
 
+            $isGeneric = ($table === 'generic_metric_records');
+            $metricKeyFilter = $tInfo['metric_key'] ?? null;
+
             $sql = "SELECT r.*, u.name AS creator_name, u.email AS creator_email
                       FROM `{$table}` r
                       LEFT JOIN users u ON r.created_by = u.id
                      WHERE r.department = ? AND r.status = 'Approved'";
             $args = [$department];
+            if ($isGeneric && $metricKeyFilter) {
+                $sql .= " AND r.metric_key = ?";
+                $args[] = $metricKeyFilter;
+            }
             if ($hasYear) {
                 $sql .= " AND r.academic_year = ?";
                 $args[] = $activeYear;
@@ -801,11 +1139,18 @@ function department_presentation_dataset(string $department, array $user): array
                 }
                 $hasYear = in_array('academic_year', $cols, true);
 
+                $isGeneric = ($table === 'generic_metric_records');
+                $metricKeyFilter = $tInfo['metric_key'] ?? null;
+
                 $sql = "SELECT r.*, u.name AS creator_name
                           FROM `{$table}` r
                           LEFT JOIN users u ON r.created_by = u.id
                          WHERE r.department = ? AND r.status = 'Approved'";
                 $args = [$department];
+                if ($isGeneric && $metricKeyFilter) {
+                    $sql .= " AND r.metric_key = ?";
+                    $args[] = $metricKeyFilter;
+                }
                 if ($hasYear) {
                     $sql .= " AND r.academic_year = ?";
                     $args[] = $activeYear;

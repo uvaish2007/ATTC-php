@@ -23,6 +23,8 @@ class BulkImport
     public const MODULE_SOCIETY_STUDENT = 'society_student';
     public const MODULE_STUDENT_CERTIFICATION = 'student_certification';
     public const MODULE_SPOKEN_TUTORIAL = 'spoken_tutorial';
+    public const MODULE_GRADUATION_INDEX = 'graduation_index';
+    public const MODULE_FOREIGN_LANGUAGE = 'foreign_language';
 
     /**
      * Module configuration definition.
@@ -98,6 +100,26 @@ class BulkImport
                 'template_file'   => 'ATTS_IIT_Bombay_Spoken_Tutorial_Template.xlsx',
                 'error_file'      => 'Spoken_Tutorial_Validation_Errors.xlsx',
                 'item_type_label' => 'IIT-Bombay Spoken Tutorial',
+            ],
+            self::MODULE_GRADUATION_INDEX => [
+                'key'             => self::MODULE_GRADUATION_INDEX,
+                'label'           => 'Graduation Index — Student List with CGPA',
+                'table'           => 'generic_metric_student_items',
+                'title_col'       => 'student_name',
+                'sheet_name'      => 'Graduation Index Students',
+                'template_file'   => 'ATTS_Graduation_Index_Students_Template.xlsx',
+                'error_file'      => 'Graduation_Index_Errors.xlsx',
+                'item_type_label' => 'Graduation Student Record',
+            ],
+            self::MODULE_FOREIGN_LANGUAGE => [
+                'key'             => self::MODULE_FOREIGN_LANGUAGE,
+                'label'           => 'Implementing Foreign Language — Registered Students',
+                'table'           => 'generic_metric_student_items',
+                'title_col'       => 'student_name',
+                'sheet_name'      => 'Foreign Language Students',
+                'template_file'   => 'ATTS_Foreign_Language_Students_Template.xlsx',
+                'error_file'      => 'Foreign_Language_Errors.xlsx',
+                'item_type_label' => 'Foreign Language Student Record',
             ],
         ];
 
@@ -200,6 +222,27 @@ class BulkImport
             ],
             'certificate_id' => [
                 'certificate id', 'certificate_id', 'certificate no', 'certificate number', 'roll no / certificate id', 'credential id'
+            ],
+            'final_year_status' => [
+                'final year status', 'final-year status', 'final_year_status', 'final year'
+            ],
+            'graduation_status' => [
+                'graduation status', 'graduated status', 'graduation_status', 'graduated'
+            ],
+            'arrear_history' => [
+                'arrear history status', 'arrear history', 'arrear_history_status', 'arrear_history', 'history of arrears'
+            ],
+            'cgpa' => [
+                'cgpa', 'cumulative gpa', 'gpa', 'grade point'
+            ],
+            'language_name' => [
+                'language name', 'language', 'foreign language'
+            ],
+            'collaborating_agency' => [
+                'collaborating agency or person', 'collaborating agency', 'agency', 'collaborator'
+            ],
+            'remarks' => [
+                'remarks', 'details', 'notes'
             ],
         ];
     }
@@ -627,6 +670,165 @@ class BulkImport
                 ['GENERAL RULE: Multiple Students', 'Info', '1 row per student completion', 'Enter multiple student completion records row-by-row.'],
                 ['GENERAL RULE: Sample Rows', 'Info', 'Delete or overwrite example rows', 'Rows starting with [EXAMPLE] are automatically filtered out during validation.'],
                 ['GENERAL RULE: Duplicates', 'Info', 'Automatic duplicate prevention', 'Duplicate records matching existing spoken tutorial records in the database are detected and flagged.'],
+            ];
+
+            return SimpleXlsxWriter::createMultiSheetXlsx([
+                [
+                    'title'   => $cfg['sheet_name'],
+                    'headers' => $headers,
+                    'rows'    => $sampleRows,
+                    'meta'    => [],
+                ],
+                [
+                    'title'   => 'Instructions',
+                    'headers' => $instHeaders,
+                    'rows'    => $instRows,
+                    'meta'    => [
+                        'ATTS SmartBulk Import Guidelines — ' . $cfg['label'],
+                        'Review all required formats before uploading. Ensure all fields are filled accurately.',
+                    ],
+                ],
+            ]);
+        }
+
+        // -------------------------------------------------------------------
+        // Graduation Index — Student List with CGPA Template
+        // -------------------------------------------------------------------
+        if ($module === self::MODULE_GRADUATION_INDEX) {
+            $headers = [
+                'Student Register Number *',
+                'Student Name *',
+                'Department *',
+                'Academic Year *',
+                'Final-Year Status *',
+                'Graduation Status *',
+                'Arrear History Status *',
+                'CGPA *',
+                'Remarks',
+            ];
+
+            $sampleRows = [
+                [
+                    '[EXAMPLE - DELETE BEFORE IMPORT] 711321104001',
+                    'A. Suresh',
+                    $deptVal,
+                    $activeYear,
+                    'Yes',
+                    'Graduated',
+                    'No Arrears',
+                    '8.45',
+                    'First Class with Distinction',
+                ],
+                [
+                    '[EXAMPLE - DELETE BEFORE IMPORT] 711321104002',
+                    'B. Keerthana',
+                    $deptVal,
+                    $activeYear,
+                    'Yes',
+                    'Graduated',
+                    'With Arrears',
+                    '7.20',
+                    'Graduated with cleared arrear history',
+                ],
+                [
+                    '[EXAMPLE - DELETE BEFORE IMPORT] 711321104003',
+                    'C. Vignesh',
+                    $deptVal,
+                    $activeYear,
+                    'Yes',
+                    'Not Graduated',
+                    'With Arrears',
+                    '6.10',
+                    'Final year student with backlogs',
+                ],
+            ];
+
+            $instHeaders = ['Field Name', 'Mandatory?', 'Accepted Format / Allowed Values', 'Guidelines & Rules'];
+            $instRows = [
+                ['Student Register Number', 'Yes', 'Numeric / Alphanumeric ID (e.g. 711321104001)', 'University registration number. Must be unique per student.'],
+                ['Student Name', 'Yes', 'Text (e.g. A. Suresh)', 'Full name of the student as per official records.'],
+                ['Department', 'Yes', 'Department code (e.g. ' . $deptVal . ')', 'Must match department. Cross-department uploads are prevented.'],
+                ['Academic Year', 'Yes', 'YYYY-YY format (e.g. ' . $activeYear . ')', 'Graduating academic year.'],
+                ['Final-Year Status', 'Yes', 'Yes / No', 'Confirm if student was in final year during this academic year.'],
+                ['Graduation Status', 'Yes', 'Graduated / Not Graduated', 'Indicate if the student successfully graduated.'],
+                ['Arrear History Status', 'Yes', 'No Arrears / With Arrears', 'Indicate if student had any history of arrears during course.'],
+                ['CGPA', 'Yes', 'Decimal between 0.00 and 10.00 (e.g. 8.45)', 'Cumulative Grade Point Average.'],
+                ['Remarks', 'No', 'Optional descriptive text', 'Additional remarks if any.'],
+                ['GENERAL RULE: Multiple Students', 'Info', '1 row per student', 'Enter each student record on a separate row.'],
+                ['GENERAL RULE: Sample Rows', 'Info', 'Delete or overwrite example rows', 'Rows starting with [EXAMPLE] are automatically filtered out during validation.'],
+                ['GENERAL RULE: Duplicates', 'Info', 'Automatic duplicate prevention', 'Duplicate register numbers are detected and flagged.'],
+            ];
+
+            return SimpleXlsxWriter::createMultiSheetXlsx([
+                [
+                    'title'   => $cfg['sheet_name'],
+                    'headers' => $headers,
+                    'rows'    => $sampleRows,
+                    'meta'    => [],
+                ],
+                [
+                    'title'   => 'Instructions',
+                    'headers' => $instHeaders,
+                    'rows'    => $instRows,
+                    'meta'    => [
+                        'ATTS SmartBulk Import Guidelines — ' . $cfg['label'],
+                        'Review all required formats before uploading. Ensure all fields are filled accurately.',
+                    ],
+                ],
+            ]);
+        }
+
+        // -------------------------------------------------------------------
+        // Implementing Foreign Language — Student List Template
+        // -------------------------------------------------------------------
+        if ($module === self::MODULE_FOREIGN_LANGUAGE) {
+            $headers = [
+                'Student Register Number *',
+                'Student Name *',
+                'Department *',
+                'Academic Year *',
+                'Language Name *',
+                'Collaborating Agency or Person',
+                'Status *',
+                'Remarks',
+            ];
+
+            $sampleRows = [
+                [
+                    '[EXAMPLE - DELETE BEFORE IMPORT] 711322104015',
+                    'D. Rajesh',
+                    $deptVal,
+                    $activeYear,
+                    'Japanese (N5)',
+                    'Japan Foundation / ABK-AOTS',
+                    'Registered',
+                    'Enrolled in JLPT N5 training batch',
+                ],
+                [
+                    '[EXAMPLE - DELETE BEFORE IMPORT] 711322104016',
+                    'M. Ananya',
+                    $deptVal,
+                    $activeYear,
+                    'German (A1)',
+                    'Goethe-Institut / Max Mueller Bhavan',
+                    'Completed',
+                    'Certified Goethe-Zertifikat A1',
+                ],
+            ];
+
+            $instHeaders = ['Field Name', 'Mandatory?', 'Accepted Format / Allowed Values', 'Guidelines & Rules'];
+            $instRows = [
+                ['Student Register Number', 'Yes', 'Numeric / Alphanumeric ID (e.g. 711322104015)', 'Official student registration number.'],
+                ['Student Name', 'Yes', 'Text (e.g. D. Rajesh)', 'Official student full name.'],
+                ['Department', 'Yes', 'Department code (e.g. ' . $deptVal . ')', 'Must match authorized department.'],
+                ['Academic Year', 'Yes', 'YYYY-YY format (e.g. ' . $activeYear . ')', 'Academic year of registration / training.'],
+                ['Language Name', 'Yes', 'Text (e.g. Japanese, German, French, Mandarin)', 'Name of the foreign language taught.'],
+                ['Collaborating Agency or Person', 'No', 'Text (e.g. Japan Foundation / ABK-AOTS)', 'External partner, agency, or certified instructor.'],
+                ['Status', 'Yes', 'Registered / In Progress / Completed', 'Current student enrollment status.'],
+                ['Remarks', 'No', 'Optional text', 'Additional course details or exam marks.'],
+                ['GENERAL RULE: Multiple Students', 'Info', '1 row per student', 'Enter multiple student records row-by-row.'],
+                ['GENERAL RULE: Sample Rows', 'Info', 'Delete or overwrite example rows', 'Rows starting with [EXAMPLE] are automatically filtered out during validation.'],
+                ['GENERAL RULE: Duplicates', 'Info', 'Automatic duplicate prevention', 'Duplicate register numbers are detected and flagged.'],
             ];
 
             return SimpleXlsxWriter::createMultiSheetXlsx([

@@ -499,6 +499,10 @@ require __DIR__ . '/inc/header.php';
               <div class="palette-item-icon"><?= icon('calendar', 14) ?></div>
               <div class="palette-item-text"><div class="palette-item-title">Academic Year</div><div class="palette-item-desc">Target cycle e.g. 2025-26</div></div>
             </div>
+            <div class="palette-item-card" draggable="true" ondragstart="onPaletteDragStart(event, 'faculty_select')" onclick="addFieldFromPalette('faculty_select')">
+              <div class="palette-item-icon"><?= icon('user', 14) ?></div>
+              <div class="palette-item-text"><div class="palette-item-title">Faculty Member (Auto-Dept)</div><div class="palette-item-desc">Directory select with auto dept</div></div>
+            </div>
             <div class="palette-item-card" draggable="true" ondragstart="onPaletteDragStart(event, 'academic_semester')" onclick="addFieldFromPalette('academic_semester')">
               <div class="palette-item-icon"><?= icon('graduation', 14) ?></div>
               <div class="palette-item-text"><div class="palette-item-title">Semester (1 to 8)</div><div class="palette-item-desc">Curriculum semester level</div></div>
@@ -575,8 +579,24 @@ require __DIR__ . '/inc/header.php';
 
         <!-- 5. Advanced & Structured Fields -->
         <div class="palette-category" data-cat="advanced">
-          <div class="category-group-title"><span>Advanced &amp; Structured</span> <span class="badge" style="font-size:10px;">4</span></div>
+          <div class="category-group-title"><span>Advanced &amp; Structured</span> <span class="badge" style="font-size:10px;">8</span></div>
           <div class="palette-items-list">
+            <div class="palette-item-card" draggable="true" ondragstart="onPaletteDragStart(event, 'calculated')" onclick="addFieldFromPalette('calculated')">
+              <div class="palette-item-icon"><?= icon('percent', 14) ?></div>
+              <div class="palette-item-text"><div class="palette-item-title">Calculated / Formula</div><div class="palette-item-desc">Auto-computed from input values</div></div>
+            </div>
+            <div class="palette-item-card" draggable="true" ondragstart="onPaletteDragStart(event, 'repeated_group')" onclick="addFieldFromPalette('repeated_group')">
+              <div class="palette-item-icon"><?= icon('layers', 14) ?></div>
+              <div class="palette-item-text"><div class="palette-item-title">Dynamic Repeated Group</div><div class="palette-item-desc">Count-driven sub-field rows</div></div>
+            </div>
+            <div class="palette-item-card" draggable="true" ondragstart="onPaletteDragStart(event, 'bulk_student_list')" onclick="addFieldFromPalette('bulk_student_list')">
+              <div class="palette-item-icon"><?= icon('upload', 14) ?></div>
+              <div class="palette-item-text"><div class="palette-item-title">Bulk Student List Upload</div><div class="palette-item-desc">Excel / CSV student roster</div></div>
+            </div>
+            <div class="palette-item-card" draggable="true" ondragstart="onPaletteDragStart(event, 'percentage')" onclick="addFieldFromPalette('percentage')">
+              <div class="palette-item-icon"><?= icon('percent', 14) ?></div>
+              <div class="palette-item-text"><div class="palette-item-title">Percentage Input</div><div class="palette-item-desc">0% to 100% numerical field</div></div>
+            </div>
             <div class="palette-item-card" draggable="true" ondragstart="onPaletteDragStart(event, 'table_grid')" onclick="addFieldFromPalette('table_grid')">
               <div class="palette-item-icon"><?= icon('grid', 14) ?></div>
               <div class="palette-item-text"><div class="palette-item-title">Table-Style Grid</div><div class="palette-item-desc">Itemized multi-row data entry</div></div>
@@ -587,7 +607,7 @@ require __DIR__ . '/inc/header.php';
             </div>
             <div class="palette-item-card" draggable="true" ondragstart="onPaletteDragStart(event, 'readonly')" onclick="addFieldFromPalette('readonly')">
               <div class="palette-item-icon"><?= icon('lock', 14) ?></div>
-              <div class="palette-item-text"><div class="palette-item-title">Read-Only / Calculated</div><div class="palette-item-desc">System computed value</div></div>
+              <div class="palette-item-text"><div class="palette-item-title">Read-Only / Fixed</div><div class="palette-item-desc">Locked non-editable field</div></div>
             </div>
             <div class="palette-item-card" draggable="true" ondragstart="onPaletteDragStart(event, 'specialized')" onclick="addFieldFromPalette('specialized')">
               <div class="palette-item-icon"><?= icon('shield', 14) ?></div>

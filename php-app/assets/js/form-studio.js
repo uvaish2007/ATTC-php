@@ -950,6 +950,27 @@
       case 'datetime':
         return '<input type="datetime-local" class="input realistic-canvas-input" readonly style="' + roStyle + 'font-size:12.5px;">';
 
+      case 'calculated':
+        return '<div style="position:relative;"><input type="text" class="input realistic-canvas-input" placeholder="' + escapeHtml(f.placeholder || 'Calculated automatically') + '" readonly style="' + roStyle + 'font-size:12.5px;padding-right:85px;"><span style="position:absolute;right:8px;top:50%;transform:translateY(-50%);font-size:10.5px;font-weight:700;color:#2563EB;background:#EFF6FF;padding:2px 6px;border-radius:4px;border:1px solid #BFDBFE;">fx formula</span></div>';
+
+      case 'repeated_group':
+        return '<div style="background:#F8FAFC;border:1.5px dashed #CBD5E1;border-radius:6px;padding:10px 12px;font-size:11.5px;color:#475569;"><div style="font-weight:700;color:#1E293B;margin-bottom:2px;">Dynamic Repeated Sub-Group</div><div>Driven by count field: <code style="color:#2563EB;">' + escapeHtml(f.driven_by || 'count_field') + '</code></div></div>';
+
+      case 'bulk_student_list':
+        return '<div style="background:#F0FDF4;border:1.5px dashed #86EFAC;border-radius:6px;padding:10px 12px;display:flex;align-items:center;gap:10px;"><div style="font-size:18px;">📊</div><div><div style="font-weight:700;font-size:12px;color:#166534;">Bulk Student List Import / Attachment</div><div style="font-size:11px;color:#15803D;">Supports Excel (.xlsx) / CSV student list with CGPA and validation</div></div></div>';
+
+      case 'faculty_select':
+        return '<select class="select realistic-canvas-input" disabled style="' + roStyle + 'font-size:12.5px;"><option selected>Select Faculty Member (Auto-fills ' + escapeHtml(f.target_dept_field || 'Department') + ')...</option></select>';
+
+      case 'academic_dept':
+        return '<select class="select realistic-canvas-input" disabled style="' + roStyle + 'font-size:12.5px;"><option selected>Select Department...</option></select>';
+
+      case 'academic_year':
+        return '<select class="select realistic-canvas-input" disabled style="' + roStyle + 'font-size:12.5px;"><option selected>Select Academic Year (2025-26)...</option></select>';
+
+      case 'percentage':
+        return '<div style="position:relative;"><input type="number" min="0" max="100" class="input realistic-canvas-input" placeholder="' + escapeHtml(f.placeholder || '0.00%') + '" readonly style="' + roStyle + 'font-size:12.5px;padding-right:30px;"><span style="position:absolute;right:10px;top:50%;transform:translateY(-50%);font-weight:700;color:#64748B;">%</span></div>';
+
       default:
         var inputType = (f.type === 'integer' || f.type === 'decimal') ? 'number' : (f.type === 'email' ? 'email' : (f.type === 'tel' ? 'tel' : (f.type === 'url' ? 'url' : 'text')));
         return '<input type="' + inputType + '" class="input realistic-canvas-input" placeholder="' + escapeHtml(f.placeholder || ('Enter ' + f.label + '...')) + '" readonly style="' + roStyle + 'font-size:12.5px;">';
@@ -1251,6 +1272,64 @@
     // Choice Options (if applicable)
     if (['select', 'radio', 'checkbox', 'multiselect'].indexOf(f.type) !== -1) {
       wrap.appendChild(createOptionsManager(f, idx));
+    }
+
+    // Formula Editor (for calculated fields)
+    if (f.type === 'calculated') {
+      var secFormula = document.createElement('div');
+      secFormula.className = 'prop-section';
+      secFormula.innerHTML =
+        '<div class="prop-section-title">Calculation Formula</div>' +
+        '<div class="prop-field-group">' +
+        '<label class="prop-label">Formula Expression</label>' +
+        '<input type="text" class="input" value="' + escapeHtml(f.formula || '') + '" oninput="updateFieldProperty(' + idx + ', \'formula\', this.value)" placeholder="e.g. {students_graduated} - {graduated_with_arrear}">' +
+        '<div style="font-size:10.5px;color:#64748B;margin-top:4px;">Reference field keys in curly brackets e.g. <code>{students_graduated}</code>. Automatically calculated in browser and re-verified on server.</div>' +
+        '</div>';
+      wrap.appendChild(secFormula);
+    }
+
+    // Repeated Group Configuration
+    if (f.type === 'repeated_group') {
+      var secRep = document.createElement('div');
+      secRep.className = 'prop-section';
+      secRep.innerHTML =
+        '<div class="prop-section-title">Dynamic Repeated Group</div>' +
+        '<div class="prop-field-group">' +
+        '<label class="prop-label">Count Controller Field Key</label>' +
+        '<input type="text" class="input" value="' + escapeHtml(f.driven_by || '') + '" oninput="updateFieldProperty(' + idx + ', \'driven_by\', this.value)" placeholder="e.g. expert_committee_count">' +
+        '<div style="font-size:10.5px;color:#64748B;margin-top:4px;">Key of the integer count field that dynamically controls row count.</div>' +
+        '</div>';
+      wrap.appendChild(secRep);
+    }
+
+    // Faculty Directory Auto-Dept Sync
+    if (f.type === 'faculty_select') {
+      var secFac = document.createElement('div');
+      secFac.className = 'prop-section';
+      secFac.innerHTML =
+        '<div class="prop-section-title">Faculty Auto-Department Sync</div>' +
+        '<div class="prop-field-group">' +
+        '<label class="prop-label">Target Department Field Key</label>' +
+        '<input type="text" class="input" value="' + escapeHtml(f.target_dept_field || 'faculty_dept') + '" oninput="updateFieldProperty(' + idx + ', \'target_dept_field\', this.value)" placeholder="faculty_dept">' +
+        '<div style="font-size:10.5px;color:#64748B;margin-top:4px;">Target field key populated with the selected faculty member\'s department.</div>' +
+        '</div>';
+      wrap.appendChild(secFac);
+    }
+
+    // Bulk Student List Template
+    if (f.type === 'bulk_student_list') {
+      var secBulk = document.createElement('div');
+      secBulk.className = 'prop-section';
+      secBulk.innerHTML =
+        '<div class="prop-section-title">Bulk Student List Template</div>' +
+        '<div class="prop-field-group">' +
+        '<label class="prop-label">Template Schema</label>' +
+        '<select class="select" onchange="updateFieldProperty(' + idx + ', \'bulk_template\', this.value)">' +
+        '<option value="graduation_index" ' + (f.bulk_template === 'graduation_index' ? 'selected' : '') + '>Graduation Index Template (with CGPA)</option>' +
+        '<option value="foreign_language" ' + (f.bulk_template === 'foreign_language' ? 'selected' : '') + '>Foreign Language Template (Student List)</option>' +
+        '</select>' +
+        '</div>';
+      wrap.appendChild(secBulk);
     }
 
     // Role Editability Permissions
@@ -2204,8 +2283,24 @@
       options_mode: 'custom'
     };
 
-    if (type === 'readonly') {
+    if (type === 'readonly' || type === 'calculated') {
       newField.readonly = true;
+    }
+    if (type === 'calculated') {
+      newField.formula = '';
+    }
+    if (type === 'repeated_group') {
+      newField.driven_by = '';
+      newField.col_span = 12;
+      newField.width = 'full';
+    }
+    if (type === 'faculty_select') {
+      newField.target_dept_field = 'faculty_dept';
+    }
+    if (type === 'bulk_student_list') {
+      newField.bulk_template = 'graduation_index';
+      newField.col_span = 12;
+      newField.width = 'full';
     }
 
     if (typeof atIndex === 'number' && atIndex >= 0 && atIndex <= studioState.fields.length) {
@@ -2949,7 +3044,12 @@
       'file_evidence': 'Supporting Attachment',
       'table_grid': 'Tabular Data Entry Grid',
       'acknowledgement': 'IQAC Quality Declaration',
-      'readonly': 'Calculated Result',
+      'readonly': 'Read-Only Value',
+      'calculated': 'Calculated / Formula Field',
+      'repeated_group': 'Dynamic Repeated Group',
+      'bulk_student_list': 'Student List Upload',
+      'percentage': 'Percentage (%)',
+      'faculty_select': 'Faculty Name',
       'specialized': 'Institutional Component',
       'section_header': 'Section Heading',
       'instructions': 'Description / Guidelines',
@@ -2963,7 +3063,10 @@
 
   function normalizeFieldType(type) {
     if (type.indexOf('file') === 0) return 'file';
-    if (type === 'academic_dept' || type === 'academic_session' || type === 'academic_semester' || type === 'company_type' || type === 'placement_status') return 'select';
+    if (type === 'academic_dept' || type === 'academic_year' || type === 'faculty_select' || type === 'calculated' || type === 'repeated_group' || type === 'bulk_student_list' || type === 'percentage') {
+      return type;
+    }
+    if (type === 'academic_session' || type === 'academic_semester' || type === 'company_type' || type === 'placement_status') return 'select';
     if (type === 'placement_date') return 'date';
     if (type === 'package_ctc') return 'decimal';
     if (type.indexOf('academic_') === 0) return 'text';
