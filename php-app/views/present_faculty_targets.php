@@ -23,13 +23,19 @@ $activeCategorySlides  = $dataset['active_category_slides'];
 $totalSlides           = $dataset['total_slides'];
 $verifiedHighlights    = $dataset['verified_highlights'];
 $facultyDisplayName    = strtoupper(trim($faculty['name']));
+$isSelfView            = !isset($user['id']) || ((int) $user['id'] === (int) ($faculty['id'] ?? 0));
+$isCoordSubject        = (($faculty['role'] ?? '') === 'Coordinator');
+$roleLabel             = $isCoordSubject ? 'Coordinator' : 'Faculty';
+$presHeadingRole       = $isCoordSubject ? 'COORDINATOR ACHIEVEMENT PRESENTATION' : 'FACULTY ACHIEVEMENT PRESENTATION';
+$yearSwitchBaseUrl     = $yearSwitchBaseUrl ?? null;
+$yearsList             = $years ?? [];
 ?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title><?= e($facultyDisplayName) ?> — Faculty Achievement Presentation — Academic Year <?= e($academicYear) ?> — ATTS IQAC</title>
+  <title><?= e($facultyDisplayName) ?> — <?= e($roleLabel) ?> Achievement Presentation — Academic Year <?= e($academicYear) ?> — ATTS IQAC</title>
   <?php require __DIR__ . '/../inc/favicon.php'; ?>
   <style>
     :root {
@@ -486,8 +492,8 @@ $facultyDisplayName    = strtoupper(trim($faculty['name']));
       background: var(--surface);
       border: 1px solid var(--hairline);
       border-radius: var(--r-md);
-      overflow-x: auto;
-      max-height: 520px;
+      overflow: auto;
+      max-height: 500px;
       box-shadow: var(--shadow-sm);
     }
 
@@ -654,8 +660,8 @@ $facultyDisplayName    = strtoupper(trim($faculty['name']));
         ATTS IQAC • <?= e($faculty['department']) ?>
       </div>
       <div class="present-title-group">
-        <h1><?= e($facultyDisplayName) ?> — FACULTY ACHIEVEMENT PRESENTATION</h1>
-        <p><?= e($faculty['department']) ?> • Personal Faculty Achievements &amp; Submissions</p>
+        <h1><?= e($facultyDisplayName) ?> — <?= e($presHeadingRole) ?></h1>
+        <p><?= e($faculty['department']) ?> • Personal Uploaded Data &amp; Achievements</p>
       </div>
     </div>
 
@@ -664,10 +670,22 @@ $facultyDisplayName    = strtoupper(trim($faculty['name']));
         <span class="header-year-dot"></span>
         Department: <?= e($faculty['department']) ?>
       </div>
-      <div class="header-year-pill">
-        <span class="header-year-dot"></span>
-        Academic Year: <?= e($academicYear) ?>
-      </div>
+      <?php if (!empty($yearSwitchBaseUrl) && !empty($yearsList)): ?>
+        <label class="header-year-pill" style="cursor:pointer;">
+          <span class="header-year-dot"></span>
+          <span>Academic Year:</span>
+          <select onchange="location.href='<?= e($yearSwitchBaseUrl) ?>' + encodeURIComponent(this.value)" style="background:transparent; color:#FFFFFF; border:none; font-size:12px; font-weight:700; cursor:pointer; outline:none;">
+            <?php foreach ($yearsList as $y): ?>
+              <option value="<?= e($y) ?>" <?= $academicYear === $y ? 'selected' : '' ?> style="background:#131D3B; color:#FFFFFF;"><?= e($y) ?></option>
+            <?php endforeach; ?>
+          </select>
+        </label>
+      <?php else: ?>
+        <div class="header-year-pill">
+          <span class="header-year-dot"></span>
+          Academic Year: <?= e($academicYear) ?>
+        </div>
+      <?php endif; ?>
       <div class="slide-counter-display" id="slideCounterDisplay">
         Slide 1 of <?= (int) $totalSlides ?>
       </div>
@@ -696,16 +714,16 @@ $facultyDisplayName    = strtoupper(trim($faculty['name']));
   <main class="present-viewport">
 
     <!-- =================================================================== -->
-    <!-- SLIDE 1: FACULTY OVERALL ACHIEVEMENT SUMMARY                        -->
+    <!-- SLIDE 1: OVERALL ACHIEVEMENT SUMMARY                                -->
     <!-- =================================================================== -->
     <section class="present-slide active" data-slide-index="1">
       <div class="slide-header">
         <div class="slide-title-wrap">
-          <h2><?= icon('award', 22) ?> <?= e($facultyDisplayName) ?> — MY FACULTY OVERALL ACHIEVEMENT SUMMARY</h2>
-          <p>Faculty: <strong><?= e($faculty['name']) ?></strong> &bull; Department: <strong><?= e($faculty['department']) ?></strong> &bull; Academic Year: <strong><?= e($academicYear) ?></strong> &bull; Designation: <strong><?= e($faculty['designation']) ?></strong></p>
+          <h2><?= icon('award', 22) ?> <?= e($facultyDisplayName) ?> — <?= $isSelfView ? 'MY OVERALL ACHIEVEMENT SUMMARY' : e(strtoupper($roleLabel) . ' OVERALL ACHIEVEMENT SUMMARY') ?></h2>
+          <p><?= e($roleLabel) ?>: <strong><?= e($faculty['name']) ?></strong> &bull; Department: <strong><?= e($faculty['department']) ?></strong> &bull; Academic Year: <strong><?= e($academicYear) ?></strong> &bull; Designation: <strong><?= e($faculty['designation']) ?></strong></p>
         </div>
         <div class="slide-badge-wrap">
-          <span class="badge-pill brand"><?= icon('shield', 12) ?> Personal Faculty Scope</span>
+          <span class="badge-pill brand"><?= icon('shield', 12) ?> Personal <?= e($roleLabel) ?> Scope</span>
           <span class="badge-pill dept"><?= e($faculty['department']) ?></span>
           <span class="badge-pill year"><?= e($academicYear) ?></span>
         </div>
@@ -715,7 +733,7 @@ $facultyDisplayName    = strtoupper(trim($faculty['name']));
       <div class="kpi-cards-grid">
         <div class="kpi-card accent-navy">
           <div class="kpi-top">
-            <span class="kpi-label">Total My Records</span>
+            <span class="kpi-label"><?= $isSelfView ? 'Total My Records' : 'Total Uploaded Records' ?></span>
             <div class="kpi-icon navy"><?= icon('file-stack', 16) ?></div>
           </div>
           <div class="kpi-val"><?= (int) $summary['total_records'] ?></div>
@@ -816,13 +834,13 @@ $facultyDisplayName    = strtoupper(trim($faculty['name']));
     </section>
 
     <!-- =================================================================== -->
-    <!-- SLIDE 2: MY ACHIEVEMENTS BY CATEGORY                               -->
+    <!-- SLIDE 2: ACHIEVEMENTS BY CATEGORY                                   -->
     <!-- =================================================================== -->
     <section class="present-slide" data-slide-index="2">
       <div class="slide-header">
         <div class="slide-title-wrap">
-          <h2><?= icon('grid', 22) ?> MY ACHIEVEMENTS BY CATEGORY</h2>
-          <p>Personal achievement metrics breakdown across all configured categories for Academic Year <?= e($academicYear) ?></p>
+          <h2><?= icon('grid', 22) ?> <?= $isSelfView ? 'MY ACHIEVEMENTS BY CATEGORY' : 'ACHIEVEMENTS BY CATEGORY' ?></h2>
+          <p>Uploaded data and achievement breakdown across categories for Academic Year <?= e($academicYear) ?></p>
         </div>
         <div class="slide-badge-wrap">
           <span class="badge-pill brand"><?= icon('target', 12) ?> Category Breakdown</span>
@@ -1009,8 +1027,11 @@ $facultyDisplayName    = strtoupper(trim($faculty['name']));
                     <?php endif; ?>
                   </td>
                   <td>
-                    <div style="font-size:12px; color:var(--ink);">
+                    <div style="font-size:12px; color:var(--ink); display:flex; flex-wrap:wrap; gap:4px; align-items:center;">
                       <span class="badge-pill info" style="font-size:10px; padding:2px 8px;"><?= e($cs['label']) ?></span>
+                      <?php if (!empty($r['event_mode'])): ?>
+                        <span class="badge-pill brand" style="font-size:10px; padding:2px 8px;">Mode: <?= e(strtoupper((string) $r['event_mode'])) ?></span>
+                      <?php endif; ?>
                     </div>
                     <?php if (!empty($r['created_at'])): ?>
                       <div style="font-size:11px; color:var(--ink-faint); margin-top:3px;">
@@ -1026,11 +1047,12 @@ $facultyDisplayName    = strtoupper(trim($faculty['name']));
                   </td>
                   <td style="text-align:center;">
                     <?php if (!empty($r['proof_file'])): ?>
-                      <a class="btn-action-proof" href="<?= e(url('proof.php?file=' . urlencode($r['proof_file']) . '&download=1')) ?>" target="_blank" rel="noopener" title="Download Official Proof Attachment">
+                      <a class="btn-action-proof" href="<?= e(url('proof.php?type=' . urlencode((string) ($r['type_name'] ?? '')) . '&id=' . (int) $r['id'] . '&file=' . urlencode($r['proof_file']) . '&download=1')) ?>" target="_blank" rel="noopener" title="Download Official Proof Attachment">
                         <?= icon('download', 12) ?> View Proof
                       </a>
                     <?php elseif (!empty($r['doi'])): ?>
-                      <a class="btn-action-ext" href="https://doi.org/<?= e(urlencode($r['doi'])) ?>" target="_blank" rel="noopener" title="Open DOI">
+                      <?php $doiHref = (stripos($r['doi'], 'http') === 0) ? $r['doi'] : 'https://doi.org/' . urlencode($r['doi']); ?>
+                      <a class="btn-action-ext" href="<?= e($doiHref) ?>" target="_blank" rel="noopener" title="Open DOI">
                         <?= icon('link', 12) ?> DOI Link
                       </a>
                     <?php elseif (!empty($r['doc_link'])): ?>
@@ -1053,13 +1075,13 @@ $facultyDisplayName    = strtoupper(trim($faculty['name']));
     ?>
 
     <!-- =================================================================== -->
-    <!-- FINAL SLIDE: FINAL FACULTY ACHIEVEMENT SUMMARY                      -->
+    <!-- FINAL SLIDE: FINAL ACHIEVEMENT SUMMARY                              -->
     <!-- =================================================================== -->
     <?php $finalSlideIndex = $totalSlides; ?>
     <section class="present-slide" data-slide-index="<?= $finalSlideIndex ?>">
       <div class="slide-header">
         <div class="slide-title-wrap">
-          <h2><?= icon('award', 22) ?> FINAL FACULTY ACHIEVEMENT SUMMARY</h2>
+          <h2><?= icon('award', 22) ?> <?= $isCoordSubject ? 'FINAL COORDINATOR ACHIEVEMENT SUMMARY' : 'FINAL FACULTY ACHIEVEMENT SUMMARY' ?></h2>
           <p>Executive achievement scorecard and submission reconciliation for <strong><?= e($faculty['name']) ?></strong> (<?= e($faculty['department']) ?>) &bull; Academic Year <strong><?= e($academicYear) ?></strong></p>
         </div>
         <div class="slide-badge-wrap">
@@ -1215,7 +1237,7 @@ $facultyDisplayName    = strtoupper(trim($faculty['name']));
 
       <div class="bottom-scope-pill">
         <span class="badge-pill dept" style="font-size:11px;"><?= e($faculty['department']) ?></span>
-        <span class="badge-pill brand" style="font-size:11px;">Faculty: <?= e($faculty['name']) ?></span>
+        <span class="badge-pill brand" style="font-size:11px;"><?= e($roleLabel) ?>: <?= e($faculty['name']) ?></span>
       </div>
     </footer>
 

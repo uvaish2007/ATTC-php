@@ -2216,31 +2216,33 @@ $mxAvatar = static function (string $name): string {
 
 
 <?php
+$isPersonalReportBand = $isFaculty || ($role === 'Coordinator');
 $facReportQs = ['academic_year' => $academicYear];
-if ($isFaculty) {
+if ($isPersonalReportBand) {
     $facReportQs['id'] = (int) $user['id'];
 }
 if ($em !== 'all') { $facReportQs['em'] = $em; }
 $facReportUrl = url('individual-faculty-report.php') . '?' . http_build_query($facReportQs);
+$facPresQs = $facReportQs + ['from' => 'faculty-achievements'];
 ?>
 <div class="mt-5 card fac-deanband">
   <div class="card-body fac-deanband-row">
     <div class="fac-deanband-copy">
-      <div class="fac-deanband-k"><?= icon('reports', 13) ?> <?= $isFaculty ? 'Faculty &middot; Personal Report' : 'Dean &middot; Academics' ?></div>
-      <div class="fac-deanband-t"><?= $isFaculty ? 'My Individual Report &amp; Achievements' : 'Individual Report &amp; Achievements' ?></div>
+      <div class="fac-deanband-k"><?= icon('reports', 13) ?> <?= $isFaculty ? 'Faculty &middot; Personal Report' : ($role === 'Coordinator' ? 'Coordinator &middot; Personal Report' : 'Dean &middot; Academics') ?></div>
+      <div class="fac-deanband-t"><?= $isPersonalReportBand ? 'My Individual Report &amp; Achievements' : 'Individual Report &amp; Achievements' ?></div>
       <div class="card-sub fac-deanband-s">
-        <?= $isFaculty
-          ? 'Opens your dedicated single-page view &mdash; profile, achievement summary, category breakdown and your verified records, on one page ready to sign or export.'
+        <?= $isPersonalReportBand
+          ? 'Opens your dedicated single-page view &mdash; profile, achievement summary, category breakdown and your uploaded records, on one page ready to sign or export.'
           : 'Opens the dedicated single-page view &mdash; profile, achievement summary, category breakdown and every record behind the figures above, on one page ready to sign.'
         ?>
       </div>
     </div>
     <div class="fac-deanband-actions">
       <a class="btn btn-primary" href="<?= e($facReportUrl) ?>">
-        <?= icon('reports', 16) ?> <?= $isFaculty ? 'Open My Report' : 'Open Single-Page Report' ?>
+        <?= icon('reports', 16) ?> <?= $isPersonalReportBand ? 'Open My Report' : 'Open Single-Page Report' ?>
       </a>
-      <a class="btn btn-secondary" href="<?= e(url('present-faculty-report.php') . '?' . http_build_query($facReportQs)) ?>">
-        <?= icon('presentation', 16) ?> <?= $isFaculty ? 'Present My Achievements' : 'Present' ?>
+      <a class="btn btn-secondary" href="<?= e(url('present-faculty-report.php') . '?' . http_build_query($facPresQs)) ?>">
+        <?= icon('presentation', 16) ?> <?= $isPersonalReportBand ? 'Present My Achievements' : 'Present' ?>
       </a>
     </div>
   </div>
