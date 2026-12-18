@@ -11,7 +11,7 @@ require_once __DIR__ . '/inc/inst_upload_handler.php'; // Institutional achievem
 require_once __DIR__ . '/inc/upload_sections.php';
 require_once __DIR__ . '/models/BulkImport.php';
 
-$user = require_role(['Admin', 'HoD', 'Coordinator', 'Faculty', 'Principal']);
+$user = require_role(['Admin', 'HoD', 'Coordinator', 'Faculty']);
 require_module('upload');
 $types       = record_types();
 unset($types['student_participation']);

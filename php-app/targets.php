@@ -198,14 +198,14 @@ $myUnlock       = $isHodOrDean ? unlock_state($unlockDept) : null;
 $pendingUnlocks = ($user['role'] === 'Admin') ? unlock_pending_all() : [];
 $unlockHours    = unlock_default_hours();
 
-$pageTitle = 'Targets';
-$breadcrumb = 'Targets';
+$pageTitle = 'Fix Targets';
+$breadcrumb = 'Fix Targets';
 require __DIR__ . '/inc/header.php';
 ?>
 
 <div class="page-head">
   <div>
-    <h1>Targets</h1>
+    <h1>Fix Targets</h1>
     <div class="sub">
       <?= count($targets) ?> target<?= count($targets) !== 1 ? 's' : '' ?> for Academic Year <strong><?= e($selectedYear) ?></strong>
       <?php if ($selectedYear !== $activeYear): ?>
@@ -453,10 +453,6 @@ require __DIR__ . '/inc/header.php';
       <summary class="tg-group-head">
         <span class="tg-dept"><?= icon('building', 15) ?> <?= e($deptName) ?></span>
         <span class="badge badge-neutral"><?= count($deptTargets) ?> target<?= count($deptTargets) !== 1 ? 's' : '' ?></span>
-        <span class="tg-overall">
-          <span class="tabular" style="font-weight:600;color:<?= $dCol ?>"><?= $dPct ?>%</span>
-          <span class="tg-bar"><span style="width:<?= $dPct ?>%;background:<?= $dCol ?>"></span></span>
-        </span>
         <?php if ($isHod && $draftCount > 0): ?>
           <form method="post" style="display:inline;margin-left:auto;margin-right:12px" onclick="event.stopPropagation()">
             <?= csrf_field() ?>
@@ -479,7 +475,6 @@ require __DIR__ . '/inc/header.php';
             <th class="num" style="width:110px">Fixed Target</th>
             <th style="width:150px">Target Deadline</th>
             <th class="num" style="width:110px">Achieved</th>
-            <th class="num" style="width:120px">Progress</th>
             <th style="width:130px">Status</th>
             <th class="num" style="padding-right:24px;width:120px">Actions</th>
           <?php else: ?>
@@ -489,7 +484,6 @@ require __DIR__ . '/inc/header.php';
             <th class="num">Target</th>
             <th>Deadline</th>
             <th class="num">Achieved</th>
-            <th class="num">Progress</th>
             <th class="num" style="padding-right:24px">Actions</th>
           <?php endif; ?>
         </tr></thead>
@@ -580,14 +574,6 @@ require __DIR__ . '/inc/header.php';
                     </button>
                   </div>
                 <?php endif; ?>
-              </td>
-              <td class="num">
-                <div class="flex items-center gap-2" style="justify-content:flex-end">
-                  <span class="tabular" style="font-size:12px;font-weight:600;color:<?= $barColor ?>"><?= $pct ?>%</span>
-                  <span style="width:44px;height:6px;border-radius:999px;background:var(--navy-100);overflow:hidden;display:inline-block">
-                    <span style="display:block;height:100%;width:<?= $pct ?>%;background:<?= $barColor ?>;border-radius:999px"></span>
-                  </span>
-                </div>
               </td>
               <td>
                 <?php if ($status === 'Draft'): ?>
@@ -695,14 +681,6 @@ require __DIR__ . '/inc/header.php';
                     <?php endif; ?>
                   </div>
                 <?php endif; ?>
-              </td>
-              <td class="num">
-                <div class="flex items-center gap-2" style="justify-content:flex-end">
-                  <span class="tabular" style="font-size:12px;font-weight:600;color:<?= $barColor ?>"><?= $pct ?>%</span>
-                  <span style="width:48px;height:6px;border-radius:999px;background:var(--navy-100);overflow:hidden;display:inline-block">
-                    <span style="display:block;height:100%;width:<?= $pct ?>%;background:<?= $barColor ?>;border-radius:999px"></span>
-                  </span>
-                </div>
               </td>
               <td class="num" style="padding-right:24px">
                 <div class="dept-actions" style="justify-content:flex-end">

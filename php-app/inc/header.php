@@ -109,11 +109,19 @@ $flashes      = take_flashes();
 
   <aside class="sidebar" id="appSidebar">
     <div class="sidebar-brand">
-      <div class="brand-logo">A</div>
-      <div>
-        <div class="brand-title">ATTS</div>
-        <div class="brand-sub">IQAC Portal</div>
-      </div>
+      <a href="<?= e(url('dashboard.php')) ?>" class="brand-link" style="display:flex; align-items:center; gap:12px; text-decoration:none; color:inherit; width:100%;" title="Mohamed Sathak Engineering College — ATTS Dashboard">
+        <div class="brand-logo brand-seal-badge">
+          <picture>
+            <source srcset="<?= e(url('assets/img/msec-seal.webp')) ?>" type="image/webp">
+            <source srcset="<?= e(url('assets/img/msec-seal.png')) ?>" type="image/png">
+            <img src="<?= e(url('assets/img/msec-seal.png')) ?>" alt="MSEC Seal" class="brand-seal-icon">
+          </picture>
+        </div>
+        <div>
+          <div class="brand-title">ATTS</div>
+          <div class="brand-sub">IQAC Portal</div>
+        </div>
+      </a>
     </div>
 
     <nav class="sidebar-nav">
@@ -124,6 +132,8 @@ $flashes      = take_flashes();
             <?php foreach ($items as $item):
               if ($active === 'approvals.php' || $active === 'edit-requests.php') {
                 $isActive = (strtok($item['path'], '?') === 'approvals.php');
+              } elseif ($active === 'announcements.php' || $active === 'announcements-archive.php') {
+                $isActive = (strtok($item['path'], '?') === 'announcements.php');
               } elseif ($active === 'password-requests.php') {
                 $isActive = (strtok($item['path'], '?') === 'settings.php');
               } elseif ($active === 'form-studio.php') {
@@ -153,6 +163,17 @@ $flashes      = take_flashes();
         </div>
       <?php endforeach; ?>
     </nav>
+
+    <div class="sidebar-iqac-brand" style="margin: 0 12px 10px; padding: 10px 12px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; display: flex; align-items: center; gap: 10px;" title="Internal Quality Assurance Cell · Mohamed Sathak Engineering College">
+      <picture>
+        <source srcset="<?= e(url('assets/img/iqac-logo-white.webp')) ?>" type="image/webp">
+        <img src="<?= e(url('assets/img/iqac-logo-white.png')) ?>" alt="IQAC" style="height:28px; width:auto; object-fit:contain; flex-shrink:0;">
+      </picture>
+      <div style="min-width:0; line-height:1.2;">
+        <div style="font-size:10px; font-weight:700; letter-spacing:0.08em; text-transform:uppercase; color:var(--orange-400); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">IQAC Cell</div>
+        <div style="font-size:9.5px; color:var(--navy-300); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">MSEC Kilakarai</div>
+      </div>
+    </div>
 
     <div class="sidebar-foot">
       <div class="side-user">
@@ -186,9 +207,27 @@ $flashes      = take_flashes();
             <span class="topbar-back-text">Back</span>
           </button>
           <?php if ($breadcrumb === 'Dashboard'): ?>
-            <span class="topbar-dash-label">ATTS DASHBOARD</span>
+            <a href="<?= e(url('dashboard.php')) ?>" class="topbar-dash-label" style="display:inline-flex; align-items:center; gap:8px; text-decoration:none; color:inherit;" title="Mohamed Sathak Engineering College · ATTS">
+              <span class="topbar-seal-badge">
+                <picture>
+                  <source srcset="<?= e(url('assets/img/msec-seal.webp')) ?>" type="image/webp">
+                  <source srcset="<?= e(url('assets/img/msec-seal.png')) ?>" type="image/png">
+                  <img src="<?= e(url('assets/img/msec-seal.png')) ?>" alt="MSEC" class="topbar-seal-icon">
+                </picture>
+              </span>
+              ATTS DASHBOARD
+            </a>
           <?php elseif (is_array($breadcrumb)): ?>
-            <a class="root" href="<?= e(url('dashboard.php')) ?>">ATTS DASHBOARD</a>
+            <a class="root" href="<?= e(url('dashboard.php')) ?>" style="display:inline-flex; align-items:center; gap:8px;" title="Mohamed Sathak Engineering College · ATTS Dashboard">
+              <span class="topbar-seal-badge">
+                <picture>
+                  <source srcset="<?= e(url('assets/img/msec-seal.webp')) ?>" type="image/webp">
+                  <source srcset="<?= e(url('assets/img/msec-seal.png')) ?>" type="image/png">
+                  <img src="<?= e(url('assets/img/msec-seal.png')) ?>" alt="MSEC" class="topbar-seal-icon">
+                </picture>
+              </span>
+              ATTS DASHBOARD
+            </a>
             <?php foreach ($breadcrumb as $bc): ?>
               <span class="sep"><?= icon('chevron', 14) ?></span>
               <?php if (!empty($bc['url'])): ?>
@@ -198,13 +237,29 @@ $flashes      = take_flashes();
               <?php endif; ?>
             <?php endforeach; ?>
           <?php else: ?>
-            <a class="root" href="<?= e(url('dashboard.php')) ?>">ATTS DASHBOARD</a>
+            <a class="root" href="<?= e(url('dashboard.php')) ?>" style="display:inline-flex; align-items:center; gap:8px;" title="Mohamed Sathak Engineering College · ATTS Dashboard">
+              <span class="topbar-seal-badge">
+                <picture>
+                  <source srcset="<?= e(url('assets/img/msec-seal.webp')) ?>" type="image/webp">
+                  <source srcset="<?= e(url('assets/img/msec-seal.png')) ?>" type="image/png">
+                  <img src="<?= e(url('assets/img/msec-seal.png')) ?>" alt="MSEC" class="topbar-seal-icon">
+                </picture>
+              </span>
+              ATTS DASHBOARD
+            </a>
             <span class="sep"><?= icon('chevron', 14) ?></span>
             <span class="cur" title="<?= e($breadcrumb) ?>"><?= e($breadcrumb) ?></span>
           <?php endif; ?>
         </nav>
       </div>
       <div class="topbar-right">
+        <span class="iqac-topbar-badge" title="Official Internal Quality Assurance Cell (IQAC) Portal · Mohamed Sathak Engineering College" style="display:inline-flex; align-items:center; gap:6px; padding:3px 10px 3px 6px; border-radius:999px; background:var(--surface); border:1px solid var(--hairline); font-size:11.5px; font-weight:700; color:var(--ink); box-shadow:0 1px 2px rgba(0,0,0,0.04); transition:all 0.2s ease;">
+          <picture>
+            <source srcset="<?= e(url('assets/img/iqac-logo.webp')) ?>" type="image/webp">
+            <img src="<?= e(url('assets/img/iqac-logo.png')) ?>" alt="IQAC" style="height:18px; width:auto; object-fit:contain; display:block;">
+          </picture>
+          <span style="letter-spacing:0.06em; color:var(--navy-900);">IQAC</span>
+        </span>
         <span class="year-badge" title="ATTS is operating on academic year <?= e($atts_activeYear) ?>. Set by the Admin; every role sees this same year until it is changed.">
           <?= icon('calendar', 13) ?> <span class="yb-label">Academic Year:</span> <?= e($atts_activeYear) ?>
           <?php if (academic_year_is_locked($atts_activeYear)): ?>

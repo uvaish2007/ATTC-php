@@ -829,11 +829,11 @@ function metrics_56_get_data(array $user, ?string $requestedDepartment, string $
         }
 
         // --- Calculate Percentage (Rule #2) ---
-        // Achievement % = (Achieved / Target) × 100
+        // Achievement % = MIN((Achieved / Target) × 100, 100)
         // Handle zero/missing targets safely and avoid displaying invalid percentages.
         $percentage = null;
         if ($targetVal !== null && $targetVal > 0 && $achievedVal !== null) {
-            $percentage = round(($achievedVal / $targetVal) * 100, 1);
+            $percentage = min(100.0, round(($achievedVal / $targetVal) * 100, 1));
         }
 
         // --- Display strings (Rule #2 & #7: Missing data displayed as "Nil") ---
@@ -902,7 +902,7 @@ function metrics_56_get_data(array $user, ?string $requestedDepartment, string $
 
                 // Rule #3: "Do not create the Top 3 based on missing/Nil data."
                 if ($dAchieved !== null && $dAchieved > 0) {
-                    $pct = ($dTarget !== null && $dTarget > 0) ? round(($dAchieved / $dTarget) * 100, 1) : null;
+                    $pct = ($dTarget !== null && $dTarget > 0) ? min(100.0, round(($dAchieved / $dTarget) * 100, 1)) : null;
                     $deptScores[] = [
                         'department' => $dName,
                         'code'       => $dCode,
@@ -940,7 +940,7 @@ function metrics_56_get_data(array $user, ?string $requestedDepartment, string $
     }
 
     $overallAttainment = ($sumTargetValues > 0 && $sumAchievedValues > 0)
-        ? round(($sumAchievedValues / $sumTargetValues) * 100, 1)
+        ? min(100.0, round(($sumAchievedValues / $sumTargetValues) * 100, 1))
         : null;
 
     $result = [
@@ -1008,7 +1008,7 @@ function metrics_56_validate(array $data, array $user, bool $isAnalyticalMode = 
     $pctOk = true;
     foreach ($metrics as $m) {
         if ($m['target'] !== null && $m['target'] > 0 && $m['achieved'] !== null) {
-            $expectedPct = round(($m['achieved'] / $m['target']) * 100, 1);
+            $expectedPct = min(100.0, round(($m['achieved'] / $m['target']) * 100, 1));
             if (abs(($m['percentage'] ?? 0) - $expectedPct) > 0.1) {
                 $pctOk = false;
                 break;
@@ -1016,7 +1016,7 @@ function metrics_56_validate(array $data, array $user, bool $isAnalyticalMode = 
         }
     }
     $checks['check_3_pct_calculation'] = [
-        'name'   => 'Achievement % calculated correctly ((Achieved / Target) × 100)',
+        'name'   => 'Achievement % calculated correctly (MIN((Achieved / Target) × 100, 100))',
         'passed' => $pctOk,
         'detail' => $pctOk ? 'All percentages verified' : 'Calculation mismatch detected',
     ];

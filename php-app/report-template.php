@@ -2,6 +2,8 @@
 require_once __DIR__ . '/inc/auth.php';
 require_once __DIR__ . '/models/ReportTemplate.php';
 require_once __DIR__ . '/models/Department.php';
+require_once __DIR__ . '/models/ExecutiveMeeting.php';
+require_once __DIR__ . '/models/Setting.php';
 
 $user = require_role(['Admin']);
 
@@ -57,7 +59,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     redirect('/report-template.php');
 }
 
-$columns     = template_columns();
+$years        = academic_years();
+$activeYear   = active_academic_year();
+$selectedYear = (string) (input('year') ?: input('academic_year') ?: $activeYear);
+$selectedEm   = (string) (input('em') ?: 'all');
+
+$columns     = template_columns($selectedYear, $selectedEm);
 $rows        = template_rows();
 $dataFields  = target_data_fields();
 $departments = departments_all();
@@ -79,21 +86,50 @@ require __DIR__ . '/inc/header.php';
     <h1>Report Template</h1>
     <div class="sub">Design the columns and rows every department's report follows</div>
   </div>
-  <div class="actions">
-    <select id="tplDept" class="select" title="Fill data from this department" style="min-width:150px">
+  <div class="actions" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+    <select id="tplDept" class="select" title="Fill data from this department" style="min-width:140px">
       <option value="">Structure only</option>
       <?php foreach ($departments as $d): ?><option value="<?= e($d['name']) ?>"><?= e($d['name']) ?></option><?php endforeach; ?>
     </select>
+    <select id="tplYear" class="select" title="Academic Year" style="min-width:115px" onchange="tplFilterChanged()">
+      <?php foreach ($years as $y): ?>
+        <option value="<?= e($y) ?>" <?= $y === $selectedYear ? 'selected' : '' ?>>
+          <?= e($y) ?><?= $y === $activeYear ? ' (Active)' : '' ?>
+        </option>
+      <?php endforeach; ?>
+    </select>
+    <select id="tplEm" class="select" title="Executive Meeting Duration" style="min-width:130px" onchange="tplFilterChanged()">
+      <option value="all" <?= $selectedEm === 'all' ? 'selected' : '' ?>>All Meetings</option>
+      <?php foreach (em_filter_options($selectedYear) as $emKey => $emName): ?>
+        <option value="<?= e($emKey) ?>" <?= $selectedEm === $emKey ? 'selected' : '' ?>><?= e(em_filter_label($emKey, $selectedYear)) ?></option>
+      <?php endforeach; ?>
+    </select>
     <button class="btn btn-outline btn-sm" onclick="tplGo('pdf', true)"><?= icon('eye') ?> Preview</button>
-    <button class="btn btn-primary btn-sm" onclick="tplGo('word', false)"><?= icon('download') ?> Download</button>
+    <button class="btn btn-primary btn-sm" onclick="tplGo('word', false)"><?= icon('download') ?> Word</button>
+    <button class="btn btn-outline btn-sm" onclick="tplGo('excel', false)"><?= icon('download') ?> Excel</button>
   </div>
 </div>
 <script>
   function tplGo(fmt, newTab) {
     var d = document.getElementById('tplDept').value;
-    var u = '<?= e(url('template-report.php')) ?>?format=' + fmt + (d ? '&department=' + encodeURIComponent(d) : '');
+    var y = document.getElementById('tplYear').value;
+    var em = document.getElementById('tplEm').value;
+    var u = '<?= e(url('template-report.php')) ?>?format=' + fmt
+      + (d ? '&department=' + encodeURIComponent(d) : '')
+      + (y ? '&year=' + encodeURIComponent(y) : '')
+      + (em && em !== 'all' ? '&em=' + encodeURIComponent(em) : '');
     if (newTab) { window.open(u, '_blank'); } else { window.location = u; }
-  }</script>
+  }
+  function tplFilterChanged() {
+    var d = document.getElementById('tplDept').value;
+    var y = document.getElementById('tplYear').value;
+    var em = document.getElementById('tplEm').value;
+    var u = '<?= e(url('report-template.php')) ?>?year=' + encodeURIComponent(y)
+      + (em && em !== 'all' ? '&em=' + encodeURIComponent(em) : '')
+      + (d ? '&department=' + encodeURIComponent(d) : '');
+    window.location = u;
+  }
+</script>
 
 <!-- ============================ COLUMNS ============================ -->
 <div class="card">
@@ -131,7 +167,17 @@ require __DIR__ . '/inc/header.php';
         </div>
         <form method="post" class="tpl-edit" style="grid-template-columns:1fr 66px 92px 104px 1fr auto">
           <?= csrf_field() ?><input type="hidden" name="action" value="col_update"><input type="hidden" name="id" value="<?= (int) $c['id'] ?>">
-          <input class="input" name="label" value="<?= e($c['label']) ?>" required aria-label="Column name">
+          <div>
+            <input class="input" name="label" value="<?= e($c['label']) ?>" required aria-label="Column name" style="width:100%">
+            <?php
+              $dynLabel = template_resolve_column_label($c, $selectedYear, $selectedEm);
+              if (in_array($c['field'] ?? '', ['achieved_p1', 'achieved_p2', 'achieved_value'], true) || in_array($c['col_key'] ?? '', ['achieved_from', 'achieved_during'], true)):
+            ?>
+              <div style="font-size:11px; color:#4F46E5; margin-top:3px; font-weight:500;" title="Dynamic date resolved from EM schedule for the selected academic year/duration">
+                <?= icon('calendar', 11) ?> In report (<?= e($selectedYear) ?>): <strong><?= e($dynLabel) ?></strong>
+              </div>
+            <?php endif; ?>
+          </div>
           <input class="input" type="number" name="width" value="<?= (int) $c['width'] ?>" min="3" max="60" title="Width %">
           <select class="select" name="align" title="Alignment">
             <?php foreach (['left', 'center', 'right'] as $a): ?>
@@ -188,7 +234,10 @@ require __DIR__ . '/inc/header.php';
     <?php if ($dataColumns): ?>
       <div class="tpl-legend">
         <span class="tpl-legend-lead"><?= icon('refresh', 13) ?> Auto-filled from each department's targets:</span>
-        <?php foreach ($dataColumns as $c): ?><span class="tpl-type data"><?= e($c['label']) ?></span><?php endforeach; ?>
+        <?php foreach ($dataColumns as $c): ?>
+          <?php $legendLabel = template_resolve_column_label($c, $selectedYear, $selectedEm); ?>
+          <span class="tpl-type data" title="Dynamic in report: <?= e($legendLabel) ?>"><?= e($legendLabel) ?></span>
+        <?php endforeach; ?>
       </div>
     <?php endif; ?>
 

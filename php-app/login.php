@@ -221,33 +221,66 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string) input('action') === 'passw
     .login-help-k { font-size:12.5px; color:var(--ink-faint); }
     .login-help-btn { font-size:12.5px; font-weight:600; color:var(--orange-600); padding:4px 8px; }
     .login-help-btn:hover { color:var(--orange-700); background:var(--orange-50); }
+    .login-brand-logo {
+      max-width: 380px;
+      width: 92%;
+      height: auto;
+      max-height: 76px;
+      object-fit: contain;
+      display: block;
+      margin: 0 auto;
+      filter: drop-shadow(0 2px 8px rgba(0,0,0,0.25));
+    }
+    .login-iqac-badge {
+      display: inline-block;
+      transition: transform 0.3s ease, filter 0.3s ease;
+    }
+    .login-iqac-badge:hover {
+      transform: translateY(-2px) scale(1.03);
+      filter: drop-shadow(0 6px 18px rgba(255,100,20,0.3));
+    }
   </style>
 </head>
 <body>
 <div class="login-wrap">
 
-  <div class="login-brand">
-    <div class="flex items-center gap-3">
-      <div class="brand-logo">A</div>
-      <div>
-        <div class="brand-title">ATTS</div>
-        <div class="brand-sub">IQAC Portal</div>
+  <div class="login-brand" style="display:flex; flex-direction:column; justify-content:space-between; align-items:center; text-align:center;">
+    <div style="flex:1;"></div>
+    <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; width:100%; margin:auto 0; gap:16px;">
+      <picture>
+        <source srcset="<?= e(url('assets/img/msec-autonomous-banner-white.webp')) ?>" type="image/webp">
+        <img src="<?= e(url('assets/img/msec-autonomous-banner-white.png')) ?>" alt="Mohamed Sathak Engineering College" class="login-brand-logo">
+      </picture>
+      <div class="login-iqac-badge" style="margin:2px 0;">
+        <picture>
+          <source srcset="<?= e(url('assets/img/iqac-logo-badge.webp')) ?>" type="image/webp">
+          <img src="<?= e(url('assets/img/iqac-logo-badge.png')) ?>" alt="Official IQAC Logo" style="height:86px; width:auto; max-width:210px; object-fit:contain; border-radius:14px; filter:drop-shadow(0 4px 14px rgba(0,0,0,0.35));">
+        </picture>
       </div>
+      <div style="display:inline-block; font-size:11.5px; font-weight:700; letter-spacing:0.12em; text-transform:uppercase; color:var(--orange-400); background:rgba(255,79,1,0.14); border:1px solid rgba(255,79,1,0.28); padding:4px 16px; border-radius:999px;">
+        ATTS IQAC PORTAL
+      </div>
+      <h2 style="font-size:clamp(30px, 3.4vw, 40px); line-height:1.2; font-weight:700; letter-spacing:-.025em; text-align:center; margin:0;">
+        Academic Target<br>Tracking System
+      </h2>
     </div>
-    <div>
-      <h2>Academic Target<br>Tracking System</h2>
-      <p>Configure targets, record achievements, and generate IQAC reports across the institution.</p>
-      <ul class="login-points">
-        <li><span class="pt-ic"><?= icon('target', 14) ?></span> Set and track departmental targets</li>
-        <li><span class="pt-ic"><?= icon('approvals', 14) ?></span> Review and approve faculty records</li>
-        <li><span class="pt-ic"><?= icon('reports', 14) ?></span> Generate IQAC proformas on demand</li>
-      </ul>
+    <div class="foot" style="flex:1; display:flex; align-items:flex-end; justify-content:center; text-align:center; letter-spacing:0.08em; text-transform:uppercase; padding-bottom:8px;">
+      Internal Quality Assurance Cell
     </div>
-    <div class="foot">Internal Quality Assurance Cell</div>
   </div>
 
   <div class="login-form-side">
     <div class="login-card">
+      <div style="display:flex; align-items:center; gap:10px; margin-bottom:14px;">
+        <picture>
+          <source srcset="<?= e(url('assets/img/iqac-logo.webp')) ?>" type="image/webp">
+          <img src="<?= e(url('assets/img/iqac-logo.png')) ?>" alt="IQAC" style="height:32px; width:auto; object-fit:contain;">
+        </picture>
+        <div>
+          <div style="font-size:11px; font-weight:700; letter-spacing:0.08em; text-transform:uppercase; color:var(--orange-600); line-height:1.2;">MSEC IQAC PORTAL</div>
+          <div style="font-size:11px; color:var(--ink-faint); line-height:1.2;">Internal Quality Assurance Cell</div>
+        </div>
+      </div>
       <h1 id="loginTitle">Login</h1>
       <p class="lead" id="loginSubtitle">Select your role and enter credentials to access the portal.</p>
 

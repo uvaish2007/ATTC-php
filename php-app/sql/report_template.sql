@@ -35,8 +35,8 @@ SELECT * FROM (
   SELECT 'sno'        AS col_key, 'S.No'                                AS label,  5 AS width, 'center' AS align, 1 AS sort_order UNION ALL
   SELECT 'target',        'Target / Details',                             34, 'left',   2 UNION ALL
   SELECT 'fixed',         'Fixed',                                         9, 'center', 3 UNION ALL
-  SELECT 'achieved_from', 'Achieved (From 01.07.25 to 11.01.26)',        11, 'center', 4 UNION ALL
-  SELECT 'achieved_during','Achieved (During 12.01.26 to 11.02.26)',     11, 'center', 5 UNION ALL
+  SELECT 'achieved_from', 'Achieved (Period 1)',                          11, 'center', 4 UNION ALL
+  SELECT 'achieved_during','Achieved (Period 2)',                         11, 'center', 5 UNION ALL
   SELECT 'remarks',       'Progress / Remarks',                          20, 'left',   6 UNION ALL
   SELECT 'coordinator',   'Coordinator',                                 10, 'left',   7
 ) AS seed

@@ -242,10 +242,11 @@ assertTest("Record Data Integrity", "Values match submitted 2-column fields",
 );
 
 // -----------------------------------------------------------------------------
-// Test 6: Verify Metric 13 Student Placement Form Live
+// Test 6: Verify 2-Column Student Placement Form Live
 // -----------------------------------------------------------------------------
-$m13Cfg = metric_studio_get_form_config(13, false);
-assertTest("Metric 13 Seed", "Pre-configured placement form live", count($m13Cfg['fields']) === 11 && $m13Cfg['attachment']['label'] === 'Offer Letter / Placement Order', "Metric 13 has 11 fields in 2 columns");
+$m13Cfg = metric_studio_get_form_config($formId, false);
+assertTest("Placement Form Seed", "Pre-configured placement form live", count($m13Cfg['fields']) === 11 && $m13Cfg['attachment']['label'] === 'Offer Letter / Placement Order', "Placement Form has 11 fields in 2 columns");
+
 
 // Teardown test record and metric
 $pdo->prepare("DELETE FROM `generic_metric_records` WHERE `id` = ?")->execute([$subRecordId]);

@@ -758,6 +758,10 @@ if (!empty($_SERVER['HTTP_REFERER']) && strpos($_SERVER['HTTP_REFERER'], 'target
   <!-- Top Presentation Header -->
   <header class="present-header">
     <div class="present-brand">
+      <picture>
+        <source srcset="<?= e(url('assets/img/iqac-logo-white.webp')) ?>" type="image/webp">
+        <img src="<?= e(url('assets/img/iqac-logo-white.png')) ?>" alt="IQAC" style="height:38px; width:auto; object-fit:contain; flex-shrink:0;">
+      </picture>
       <span class="present-logo-badge"><?= icon('target', 16) ?> ATTS IQAC <?= $isDepartmentMode ? '&middot; ' . e($department) : '' ?></span>
       <div class="present-title-group">
         <h1><?= $isDepartmentMode ? e($department) . ' &middot; Department Targets Presentation' : 'Institutional Academic Targets Presentation' ?></h1>

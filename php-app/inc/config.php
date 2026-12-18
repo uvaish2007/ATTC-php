@@ -6,7 +6,9 @@ load_env(dirname(dirname(__DIR__)) . '/.env');
 
 define('DB_HOST', env('DB_HOST', 'localhost'));
 define('DB_PORT', env('DB_PORT', '3306'));
-define('DB_NAME', env('DB_NAME', 'atts_main'));
+$isTestEnv = (env('APP_ENV') === 'testing' || env('ATTS_ENV') === 'testing' || (defined('ATTS_TEST_MODE') && ATTS_TEST_MODE));
+$defaultDb = $isTestEnv ? env('TEST_DB_NAME', 'atts_test') : 'atts_main';
+define('DB_NAME', env('DB_NAME', $defaultDb));
 define('DB_USER', env('DB_USER', 'root'));
 define('DB_PASS', (string) env('DB_PASS', ''));
 $defaultSslCa = '';

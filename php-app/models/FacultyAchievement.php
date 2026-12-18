@@ -724,7 +724,7 @@ function faculty_achievement_presentation_data(int $facultyId, ?string $academic
             $hasConfiguredTargets = true;
             $overallTarget += $targetVal;
             $remainingVal = max($targetVal - $achievedCount, 0);
-            $pctVal = $targetVal > 0 ? round(($achievedCount / $targetVal) * 100, 1) : 0;
+            $pctVal = $targetVal > 0 ? min(100.0, round(($achievedCount / $targetVal) * 100, 1)) : 0;
         } else {
             $remainingVal = null;
             $pctVal = null;
@@ -772,7 +772,7 @@ function faculty_achievement_presentation_data(int $facultyId, ?string $academic
     }
 
     $overallRemaining = $hasConfiguredTargets ? max($overallTarget - $overallAchieved, 0) : null;
-    $overallPct = ($hasConfiguredTargets && $overallTarget > 0) ? round(($overallAchieved / $overallTarget) * 100, 1) : null;
+    $overallPct = ($hasConfiguredTargets && $overallTarget > 0) ? min(100.0, round(($overallAchieved / $overallTarget) * 100, 1)) : null;
 
     $overallSummary = [
         'target'     => $overallTarget,

@@ -163,11 +163,11 @@ require __DIR__ . '/inc/header.php';
     </select>
   </label>
 
-  <label class="fb-field" title="Executive Meeting duration — filter records by EM1 or EM2 period">
+  <label class="fb-field" title="Executive Meeting duration — filter records by EM period">
     <span class="fb-k">EM Duration</span>
     <select name="em" onchange="this.form.submit()">
       <option value="all" <?= $em === 'all' ? 'selected' : '' ?>>All</option>
-      <?php foreach (array_keys(EM_MEETINGS) as $emKey): ?>
+      <?php foreach (em_filter_options($academicYear, $em) as $emKey => $emName): ?>
         <option value="<?= e($emKey) ?>" <?= $em === $emKey ? 'selected' : '' ?>>
           <?= e(em_filter_label($emKey, $academicYear)) ?>
         </option>

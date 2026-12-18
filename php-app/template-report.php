@@ -22,7 +22,27 @@ $emCtx    = em_resolve_filter_context($rawYear, input('em'));
 $year     = $emCtx['year'];
 $em       = $emCtx['em'];
 $emWindow = $emCtx['window'];
-$columns  = template_columns();
+
+$rawFrom = trim((string) input('from'));
+$rawTo   = trim((string) input('to'));
+if ($rawFrom !== '' && $rawTo !== '') {
+    $parsedFrom = parse_date_input($rawFrom);
+    $parsedTo   = parse_date_input($rawTo);
+    if ($parsedFrom && $parsedTo) {
+        $durFrom = date('d-m-Y', strtotime($parsedFrom));
+        $durTo   = date('d-m-Y', strtotime($parsedTo));
+    }
+}
+if (!isset($durFrom) || !isset($durTo)) {
+    if ($em !== 'all' && $emWindow !== null && empty($emWindow['empty'])) {
+        $durFrom = date('d-m-Y', strtotime($emWindow['from']));
+        $durTo   = date('d-m-Y', strtotime($emWindow['to']));
+    } else {
+        [$durFrom, $durTo] = report_year_duration($year);
+    }
+}
+
+$columns  = template_columns($year, $em, true, $rawFrom ?: null, $rawTo ?: null);
 
 $tplMode = active_report_template();
 if ($tplMode === 'compact') {
@@ -33,8 +53,8 @@ if ($tplMode === 'compact') {
         $colKey = $c['col_key'] ?? '';
         if (in_array($field, ['achieved_p1', 'achieved_p2', 'achieved_value'], true) || in_array($colKey, ['achieved_from', 'achieved_during'], true)) {
             if (!$hasAchieved) {
-                $c['label'] = 'Achieved';
                 $c['field'] = 'achieved_value';
+                $c['label'] = template_resolve_column_label($c, $year, $em);
                 $c['width'] = 14;
                 $filteredCols[] = $c;
                 $hasAchieved = true;
@@ -104,6 +124,7 @@ if ($format === 'word') {
         'MOHAMED SATHAK ENGINEERING COLLEGE',
         'EXECUTIVE MEETING REPORT - TARGETS FIXED & ACHIEVED',
         'Department: ' . ($department ? department_full_name($department) : 'ALL DEPARTMENTS'),
+        'Duration: FROM ' . $durFrom . ' TO ' . $durTo,
         'Report Date: ' . $today
     ];
 
@@ -163,12 +184,6 @@ report_document_head('Executive Meeting Report', 'landscape');
 
 <?php
 require_once __DIR__ . '/models/Target.php';   
-if ($em !== 'all' && $emWindow !== null && empty($emWindow['empty'])) {
-    $durFrom = date('d-m-Y', strtotime($emWindow['from']));
-    $durTo   = date('d-m-Y', strtotime($emWindow['to']));
-} else {
-    [$durFrom, $durTo] = report_year_duration($year);
-}
 
 foreach ($deptsToRender as $dIndex => $dept):
     $byMetric    = $buildByMetric($dept);
@@ -178,7 +193,7 @@ foreach ($deptsToRender as $dIndex => $dept):
     $headingLines = [];
     if ($dept !== null && $durFrom !== '') {
         $headingLines[] = 'DETAILS OF TARGETS FIXED & ACHIEVED FOR THE DURATION FROM ' . $durFrom . ' TO ' . $durTo;
-        $headingLines[] = '(Target Achieved Status – from ' . $durFrom . ' to ' . $today . ')';
+        $headingLines[] = '(Target Achieved Status – from ' . $durFrom . ' to ' . $durTo . ')';
     }
 
     if ($dIndex > 0) {

@@ -614,10 +614,14 @@ $embed      = (string) input('embed') === '1';
 
   <header class="hdr" id="hdr">
     <div class="hdr-brand">
+      <picture>
+        <source srcset="<?= e(url('assets/img/iqac-logo-white.webp')) ?>" type="image/webp">
+        <img src="<?= e(url('assets/img/iqac-logo-white.png')) ?>" alt="IQAC" style="height:34px; width:auto; object-fit:contain; flex-shrink:0; margin-right:4px;">
+      </picture>
       <div class="hdr-logo">ATTS</div>
       <div>
         <div class="hdr-title"><?= e(REPORT_INSTITUTION) ?></div>
-        <div class="hdr-sub">Executive Meeting Report &middot; Presentation Mode</div>
+        <div class="hdr-sub">Executive Meeting Report &middot; IQAC Presentation Mode</div>
       </div>
     </div>
 
@@ -934,8 +938,11 @@ $embed      = (string) input('embed') === '1';
 
     function pctPill(pct) {
       if (pct === null || pct === undefined) return '<span class="pill">No target</span>';
-      const cls = pct >= 100 ? 'pill-ok' : (pct >= 50 ? 'pill-warn' : 'pill-bad');
-      return `<span class="pill ${cls}">${esc(pct)}%</span>`;
+      const num = Number(pct);
+      if (isNaN(num)) return '<span class="pill">No target</span>';
+      const capped = Math.min(Math.max(num, 0), 100);
+      const cls = capped >= 100 ? 'pill-ok' : (capped >= 50 ? 'pill-warn' : 'pill-bad');
+      return `<span class="pill ${cls}">${esc(capped)}%</span>`;
     }
 
     function renderIconSvg(name) {
@@ -1347,7 +1354,8 @@ $embed      = (string) input('embed') === '1';
       }
 
       const rawPct = (av / tv) * 100;
-      const pct = Math.round(rawPct * 10) / 10;
+      const cappedPct = Math.min(Math.max(rawPct, 0), 100);
+      const pct = Math.round(cappedPct * 10) / 10;
       // Visual bar capped at 100% so it never overflows or breaks layout
       const barWidth = Math.min(Math.max(rawPct, 0), 100);
 
@@ -1391,7 +1399,7 @@ $embed      = (string) input('embed') === '1';
         const achieved = c ? c.total_achieved : 0;
         const inProg = c ? c.total_in_prog : 0;
         const total = tot.records !== undefined ? tot.records : (c ? c.total_count : 0);
-        const achPct = fixed > 0 ? Math.round((achieved / fixed) * 100) : null;
+        const achPct = fixed > 0 ? Math.min(100, Math.round((achieved / fixed) * 100)) : null;
         const inProgPct = fixed > 0 ? Math.round((inProg / fixed) * 100) : null;
 
         const em = s.em_status || {};
@@ -1547,7 +1555,7 @@ $embed      = (string) input('embed') === '1';
 
         const fixedTargets = tot.targets || 0;
         const achievedTargets = tot.achieved || 0;
-        const targetPct = fixedTargets > 0 ? Math.round((achievedTargets / fixedTargets) * 100) : null;
+        const targetPct = fixedTargets > 0 ? Math.min(100, Math.round((achievedTargets / fixedTargets) * 100)) : null;
         const totalRecords = tot.records || 0;
         const approvalRate = tot.approval_rate !== undefined ? tot.approval_rate : 0;
 
@@ -1857,7 +1865,7 @@ $embed      = (string) input('embed') === '1';
         const achieved = c ? c.total_achieved : (s.rollup ? s.rollup.achieved : 0);
         const inProg = c ? c.total_in_prog : 0;
         const total = c ? c.total_count : (s.totals ? s.totals.records : (achieved + inProg));
-        const achPct = fixed > 0 ? Math.round((achieved / fixed) * 100) : (s.rollup ? s.rollup.percentage : 0);
+        const achPct = fixed > 0 ? Math.min(100, Math.round((achieved / fixed) * 100)) : (s.rollup ? Math.min(100, s.rollup.percentage) : 0);
         const inProgPct = fixed > 0 ? Math.round((inProg / fixed) * 100) : 0;
 
         return `
@@ -1876,7 +1884,7 @@ $embed      = (string) input('embed') === '1';
         const achieved = r.achieved !== undefined ? r.achieved : (c ? c.total_achieved : (s.targets_achieved || 0));
         const inProg = r.remaining !== undefined ? r.remaining : (c ? c.total_in_prog : (s.targets_in_progress || 0));
         const total = r.count !== undefined ? r.count : (c ? c.total_count : (achieved + inProg));
-        const achPct = fixed > 0 ? Math.round((achieved / fixed) * 100) : 0;
+        const achPct = fixed > 0 ? Math.min(100, Math.round((achieved / fixed) * 100)) : 0;
         const inProgPct = fixed > 0 ? Math.round((inProg / fixed) * 100) : 0;
 
         let tableHtml = '';

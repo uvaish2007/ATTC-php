@@ -269,9 +269,9 @@ record_test_result('TEST 13: Centralized Academic Year Integration', $test13Pass
 // TEST 14: Future Academic Year Rejection
 // -----------------------------------------------------------------------------
 $futureYear = '2035-36';
-$isFutureValid = is_valid_academic_year($futureYear);
-$test14Pass = ($isFutureValid === false);
-record_test_result('TEST 14: Future Academic Year Rejection', $test14Pass, "Future academic year '{$futureYear}' rejected by is_valid_academic_year().");
+$isFuturePermissible = academic_year_is_permissible_for_upload($futureYear);
+$test14Pass = ($isFuturePermissible === false);
+record_test_result('TEST 14: Future Academic Year Rejection', $test14Pass, "Future academic year '{$futureYear}' rejected for submission by academic_year_is_permissible_for_upload().");
 
 // -----------------------------------------------------------------------------
 // TEST 15: Department Restrictions Enforcement

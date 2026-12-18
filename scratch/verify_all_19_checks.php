@@ -8,7 +8,7 @@ require_once __DIR__ . '/../php-app/inc/db.php';
 require_once __DIR__ . '/../php-app/inc/helpers.php';
 require_once __DIR__ . '/../php-app/models/StudentAchievement.php';
 
-$baseUrl = 'http://localhost:8000';
+$baseUrl = 'http://localhost:8000/php-app';
 $cookieAdmin = __DIR__ . '/cookie_admin_19.txt';
 @unlink($cookieAdmin);
 

@@ -75,7 +75,17 @@ function dashboard_data(array $user): array
         $sql    = "SELECT department, $expr AS n FROM `{$m['table']}`";
         $where  = !empty($m['where']) ? [$m['where']] : [];
         $params = [];
-        if ($departmentFilter !== null)   { $where[] = 'department = ?';   $params[] = $departmentFilter; }
+        if ($departmentFilter !== null)   {
+            $dVars = department_variants($departmentFilter);
+            if (count($dVars) > 1) {
+                $inPh = implode(',', array_fill(0, count($dVars), '?'));
+                $where[] = "department IN ($inPh)";
+                foreach ($dVars as $dv) { $params[] = $dv; }
+            } else {
+                $where[] = 'department = ?';
+                $params[] = $departmentFilter;
+            }
+        }
         if ($status !== null)             { $where[] = 'status = ?';        $params[] = $status; }
         if ($year !== null && $m['year']) { $where[] = 'academic_year = ?'; $params[] = $year; }
         if ($emWindow !== null) {
@@ -107,9 +117,9 @@ function dashboard_data(array $user): array
         $departments       = [$departmentFilter];
         $matrixDepartments = [$departmentFilter];
     } else {
-        $departments       = $usingConfigured ? array_values(array_unique(array_merge($configured, $dataDepartments))) : $dataDepartments;
+        $departments       = $usingConfigured ? $configured : $dataDepartments;
         sort($departments);
-        $matrixDepartments = $dataDepartments;
+        $matrixDepartments = $departments;
     }
 
     $matrixRows = [];
@@ -117,7 +127,12 @@ function dashboard_data(array $user): array
         $counts = [];
         $total = 0;
         foreach ($metrics as $key => $m) {
-            $n = $deptCounts[$dept][$key] ?? 0;
+            $n = 0;
+            foreach ($deptCounts as $rawDept => $mc) {
+                if (strcasecmp($rawDept, $dept) === 0 || department_names_match($rawDept, $dept)) {
+                    $n += (int) ($mc[$key] ?? 0);
+                }
+            }
             $counts[$key] = $n;
             $total += $n;
         }
@@ -127,7 +142,13 @@ function dashboard_data(array $user): array
     $totals = [];
     foreach ($metrics as $key => $m) {
         if ($departmentFilter !== null) {
-            $totals[$key] = $deptCounts[$departmentFilter][$key] ?? 0;
+            $sum = 0;
+            foreach ($deptCounts as $rawDept => $mc) {
+                if (strcasecmp($rawDept, $departmentFilter) === 0 || department_names_match($rawDept, $departmentFilter)) {
+                    $sum += (int) ($mc[$key] ?? 0);
+                }
+            }
+            $totals[$key] = $sum;
         } else {
             $sum = 0;
             foreach ($deptCounts as $c) {
@@ -155,7 +176,17 @@ function dashboard_data(array $user): array
         $sql    = "SELECT status, $expr AS n FROM `{$m['table']}`";
         $where  = !empty($m['where']) ? [$m['where']] : [];
         $params = [];
-        if ($departmentFilter !== null)   { $where[] = 'department = ?';    $params[] = $departmentFilter; }
+        if ($departmentFilter !== null)   {
+            $dVars = department_variants($departmentFilter);
+            if (count($dVars) > 1) {
+                $inPh = implode(',', array_fill(0, count($dVars), '?'));
+                $where[] = "department IN ($inPh)";
+                foreach ($dVars as $dv) { $params[] = $dv; }
+            } else {
+                $where[] = 'department = ?';
+                $params[] = $departmentFilter;
+            }
+        }
         if ($year !== null && $m['year']) { $where[] = 'academic_year = ?'; $params[] = $year; }
         if ($emWindow !== null) {
             $where[] = 'created_at >= ?'; $params[] = $emWindow['from'] . ' 00:00:00';
@@ -180,8 +211,15 @@ function dashboard_data(array $user): array
     $targetWhere = [];
     $targetParams = [];
     if ($departmentFilter !== null) {
-        $targetWhere[] = 'department = ?';
-        $targetParams[] = $departmentFilter;
+        $dVars = department_variants($departmentFilter);
+        if (count($dVars) > 1) {
+            $inPh = implode(',', array_fill(0, count($dVars), '?'));
+            $targetWhere[] = "department IN ($inPh)";
+            foreach ($dVars as $dv) { $targetParams[] = $dv; }
+        } else {
+            $targetWhere[] = 'department = ?';
+            $targetParams[] = $departmentFilter;
+        }
     }
     if ($year !== null) {
         $targetWhere[] = 'academic_year = ?';
@@ -192,9 +230,22 @@ function dashboard_data(array $user): array
     $targetCountStmt->execute($targetParams);
     $targetCount = (int) $targetCountStmt->fetchColumn();
 
-    $userCountSql = 'SELECT COUNT(*) FROM users' . ($departmentFilter !== null ? ' WHERE department = ?' : '');
+    $userWhere = [];
+    $userParams = [];
+    if ($departmentFilter !== null) {
+        $dVars = department_variants($departmentFilter);
+        if (count($dVars) > 1) {
+            $inPh = implode(',', array_fill(0, count($dVars), '?'));
+            $userWhere[] = "department IN ($inPh)";
+            foreach ($dVars as $dv) { $userParams[] = $dv; }
+        } else {
+            $userWhere[] = 'department = ?';
+            $userParams[] = $departmentFilter;
+        }
+    }
+    $userCountSql = 'SELECT COUNT(*) FROM users' . ($userWhere ? ' WHERE ' . implode(' AND ', $userWhere) : '');
     $userCountStmt = $pdo->prepare($userCountSql);
-    $userCountStmt->execute($departmentFilter !== null ? [$departmentFilter] : []);
+    $userCountStmt->execute($userParams);
     $userCount = (int) $userCountStmt->fetchColumn();
 
     $stats = [
@@ -207,9 +258,9 @@ function dashboard_data(array $user): array
     ];
 
     $usersByRole = ['Admin' => 0, 'Principal' => 0, 'Dean' => 0, 'HoD' => 0, 'Coordinator' => 0, 'Faculty' => 0];
-    $usersByRoleSql = 'SELECT role, COUNT(*) AS n FROM users' . ($departmentFilter !== null ? ' WHERE department = ?' : '') . ' GROUP BY role';
+    $usersByRoleSql = 'SELECT role, COUNT(*) AS n FROM users' . ($userWhere ? ' WHERE ' . implode(' AND ', $userWhere) : '') . ' GROUP BY role';
     $usersByRoleStmt = $pdo->prepare($usersByRoleSql);
-    $usersByRoleStmt->execute($departmentFilter !== null ? [$departmentFilter] : []);
+    $usersByRoleStmt->execute($userParams);
     foreach ($usersByRoleStmt as $row) {
         $roleName = in_array($row['role'], ['Director', 'Principal'], true) ? 'Principal' : $row['role'];
         if (isset($usersByRole[$roleName])) {
@@ -365,7 +416,7 @@ function target_summary(?string $department, ?string $year = null): array
             'target'     => $v['target'],
             'achieved'   => $v['achieved'],
             'count'      => $v['count'],
-            'percent'    => $v['target'] > 0 ? (int) round($v['achieved'] / $v['target'] * 100) : 0,
+            'percent'    => $v['target'] > 0 ? min(100, (int) round($v['achieved'] / $v['target'] * 100)) : 0,
         ];
     }
     usort($rows, fn($a, $b) => $b['percent'] <=> $a['percent']);
@@ -374,7 +425,7 @@ function target_summary(?string $department, ?string $year = null): array
         'count'        => $count,
         'target'       => $totT,
         'achieved'     => $totA,
-        'percent'      => $totT > 0 ? (int) round($totA / $totT * 100) : 0,
+        'percent'      => $totT > 0 ? min(100, (int) round($totA / $totT * 100)) : 0,
         'met'          => $met,
         'onTrack'      => $onTrack,
         'behind'       => $behind,
@@ -446,7 +497,7 @@ function target_attainment(?string $department, array $filters = [], int $limit 
                 'year'       => (string) ($row['academic_year'] ?? ''),
                 'target'     => $target,
                 'achieved'   => $achieved,
-                'percent'    => $target > 0 ? (int) round($achieved / $target * 100) : 0,
+                'percent'    => $target > 0 ? min(100, (int) round($achieved / $target * 100)) : 0,
                 'exact'      => true,
                 'status'     => (string) ($row['status'] ?? 'Draft'),
                 'frozen'     => ($row['status'] ?? '') === 'Approved',
@@ -497,7 +548,7 @@ function target_attainment(?string $department, array $filters = [], int $limit 
             'year'       => (string) ($row['academic_year'] ?? ''),
             'target'     => $target,
             'achieved'   => $achieved,
-            'percent'    => $target > 0 ? (int) round($achieved / $target * 100) : 0,
+            'percent'    => $target > 0 ? min(100, (int) round($achieved / $target * 100)) : 0,
             'exact'      => $exact,
             'status'     => (string) ($row['status'] ?? 'Draft'),
 
@@ -518,7 +569,7 @@ function target_attainment(?string $department, array $filters = [], int $limit 
     }
     $byMetric = [];
     foreach ($byMetricAgg as $v) {
-        $v['percent'] = $v['target'] > 0 ? (int) round($v['achieved'] / $v['target'] * 100) : 0;
+        $v['percent'] = $v['target'] > 0 ? min(100, (int) round($v['achieved'] / $v['target'] * 100)) : 0;
         $byMetric[] = $v;
     }
     usort($byMetric, fn($a, $b) => $a['percent'] <=> $b['percent']);   
@@ -534,7 +585,7 @@ function target_attainment(?string $department, array $filters = [], int $limit 
             'frozen'      => count(array_filter($rows, fn($r) => $r['frozen'])),
             'target'      => $totalTarget,
             'achieved'    => $totalAchieved,
-            'percent'     => $totalTarget > 0 ? (int) round($totalAchieved / $totalTarget * 100) : 0,
+            'percent'     => $totalTarget > 0 ? min(100, (int) round($totalAchieved / $totalTarget * 100)) : 0,
             'approximate' => $approximate,
         ],
     ];
@@ -550,8 +601,12 @@ function target_filter_options(): array
         return $rows ?: [];
     };
 
+    require_once __DIR__ . '/Department.php';
+    $configuredDepts = array_map(fn($d) => $d['name'], departments_all());
+    sort($configuredDepts);
+
     return [
-        'departments' => $distinct('department'),
+        'departments' => !empty($configuredDepts) ? $configuredDepts : $distinct('department'),
         'years'       => $distinct('academic_year'),
         'metrics'     => $distinct('metric'),
         'statuses'    => $distinct('status'),
@@ -593,6 +648,10 @@ function recent_activity(?string $department, ?string $status, ?int $createdBy =
             $where[] = 'created_at >= ?'; $params[] = $emWindow['from'] . ' 00:00:00';
             $where[] = 'created_at <= ?'; $params[] = $emWindow['to'] . ' 23:59:59';
         }
+
+        // Test Data Isolation: Exclude records generated by test accounts or synthetic test runners
+        $where[] = "created_by NOT IN (SELECT id FROM users WHERE email LIKE '%@atts.local' OR email LIKE '%@atts.test' OR is_test = 1)";
+        $where[] = "`{$s['title']}` NOT LIKE 'Full Live HTTP Round-Trip Test %' AND `{$s['title']}` NOT LIKE 'Dean Approved Visibility Test %' AND `{$s['title']}` NOT LIKE '%AY GUARD%' AND `{$s['title']}` NOT LIKE '%- TEST %' AND `{$s['title']}` NOT REGEXP 'TST[0-9]+'";
 
         $modeCol = !empty($s['mode']) ? ', `mode`' : '';
         $sql = "SELECT `{$s['title']}` AS title, status, created_at, department{$modeCol} FROM `{$s['table']}`";

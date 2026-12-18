@@ -1238,7 +1238,7 @@ if ($from === 'faculty-achievements' || $from === 'faculty_achievements' || strp
           const achieved = c ? c.total_achieved : (slide.targets_achieved || 0);
           const inProg = c ? c.total_in_prog : (slide.targets_in_progress || 0);
           const total = c ? c.total_count : (achieved + inProg);
-          const achPct = fixed > 0 ? Math.round((achieved / fixed) * 100) : 0;
+          const achPct = fixed > 0 ? Math.min(100, Math.round((achieved / fixed) * 100)) : 0;
           const inProgPct = fixed > 0 ? Math.round((inProg / fixed) * 100) : 0;
 
           html = `
@@ -1255,7 +1255,7 @@ if ($from === 'faculty-achievements' || $from === 'faculty_achievements' || strp
           const c = slide.contributions;
           const fixed = o.configured ? o.target : (c ? c.total_target : 0);
           const achieved = o.achieved;
-          const achPct = (o.configured && o.percentage !== null) ? o.percentage : (fixed > 0 ? Math.round((achieved/fixed)*100) : null);
+          const achPct = (o.configured && o.percentage !== null) ? Math.min(100, o.percentage) : (fixed > 0 ? Math.min(100, Math.round((achieved/fixed)*100)) : null);
           const inProg = c ? c.total_in_prog : (o.remaining || 0);
 
           html = `
@@ -1285,7 +1285,7 @@ if ($from === 'faculty-achievements' || $from === 'faculty_achievements' || strp
           const achieved = o.achieved;
           const inProg = c ? c.total_in_prog : (o.remaining || 0);
           const total = c ? c.total_count : (achieved + inProg);
-          const achPct = (o.configured && o.percentage !== null) ? o.percentage : (fixed > 0 ? Math.round((achieved/fixed)*100) : 0);
+          const achPct = (o.configured && o.percentage !== null) ? Math.min(100, o.percentage) : (fixed > 0 ? Math.min(100, Math.round((achieved/fixed)*100)) : 0);
           const inProgPct = fixed > 0 ? Math.round((inProg / fixed) * 100) : 0;
 
           html = `
@@ -1350,7 +1350,7 @@ if ($from === 'faculty-achievements' || $from === 'faculty_achievements' || strp
           const achieved = o.achieved;
           const inProg = c ? c.total_in_prog : (o.remaining || 0);
           const total = c ? c.total_count : (achieved + inProg);
-          const achPct = (o.configured && o.percentage !== null) ? o.percentage : (fixed > 0 ? Math.round((achieved/fixed)*100) : 0);
+          const achPct = (o.configured && o.percentage !== null) ? Math.min(100, o.percentage) : (fixed > 0 ? Math.min(100, Math.round((achieved/fixed)*100)) : 0);
 
           const catRows = (slide.categories || []).map(cat => {
             const tgt = cat.configured ? cat.target : 'Not Configured';

@@ -4,8 +4,10 @@ require_once __DIR__ . '/models/Record.php';
 require_once __DIR__ . '/models/Department.php';
 
 $user = require_role(['Admin', 'HoD', 'Dean', 'Coordinator']);
+$canProcess = in_array($user['role'], ['Admin', 'Dean'], true);
 
 // A Coordinator or HoD may only review their own department; Admin/Dean may review any.
+
 $scopeDept = in_array($user['role'], ['HoD', 'Coordinator'], true) ? ($user['department'] ?? null) : null;
 
 // The system-wide active academic year

@@ -247,11 +247,11 @@ require __DIR__ . '/inc/header.php';
     </label>
 
     <?php ?>
-    <label class="fb-field" title="Executive Meeting duration — filter records by EM1 or EM2 period">
+    <label class="fb-field" title="Executive Meeting duration — filter records by EM period">
       <span class="fb-k">EM Duration</span>
       <select name="em" onchange="this.form.submit()">
         <option value="all" <?= $em === 'all' ? 'selected' : '' ?>>All</option>
-        <?php foreach (EM_MEETINGS as $emKey => $emName): ?>
+        <?php foreach (em_filter_options($year, $em) as $emKey => $emName): ?>
           <option value="<?= e($emKey) ?>" <?= $em === $emKey ? 'selected' : '' ?>><?= e(em_filter_label($emKey, $year)) ?></option>
         <?php endforeach; ?>
       </select>
@@ -303,11 +303,11 @@ require __DIR__ . '/inc/header.php';
         <?php endforeach; ?>
       </select>
     </label>
-    <label class="fb-field" title="Executive Meeting duration — filter records by EM1 or EM2 period">
+    <label class="fb-field" title="Executive Meeting duration — filter records by EM period">
       <span class="fb-k">EM Duration</span>
       <select name="em" onchange="this.form.submit()">
         <option value="all" <?= $em === 'all' ? 'selected' : '' ?>>All</option>
-        <?php foreach (EM_MEETINGS as $emKey => $emName): ?>
+        <?php foreach (em_filter_options($year, $em) as $emKey => $emName): ?>
           <option value="<?= e($emKey) ?>" <?= $em === $emKey ? 'selected' : '' ?>><?= e(em_filter_label($emKey, $year)) ?></option>
         <?php endforeach; ?>
       </select>
@@ -373,7 +373,7 @@ require __DIR__ . '/inc/header.php';
   $tStmt->execute($effDept ? [$effDept] : []);
   $targetCount = (int) $tStmt->fetchColumn();
 
-  $canSummary = $role !== 'Coordinator' && $role !== 'Faculty';     $meetingQ2  = array_filter(['department' => $department, 'year' => $year]);
+  $canSummary = $role !== 'Coordinator' && $role !== 'Faculty';     $meetingQ2  = array_filter(['department' => $department, 'year' => $year, 'academic_year' => $year, 'em' => $emQ, 'from' => $fromDisplay, 'to' => $toDisplay]);
 
   $activeBits = array_filter([
       $department ? 'Dept: ' . department_full_name($department) : null,
@@ -807,10 +807,6 @@ require __DIR__ . '/inc/header.php';
                 data-on="0" title="Show every record in every category" style="border-radius:999px;">
           <?= icon('eye', 14) ?> <span>Show all <?= (int) $total ?> records</span>
         </button>
-        <button type="button" class="btn btn-outline btn-sm js-toggle-cats-all" id="toggleCatsAllBtn" data-open="1"
-                title="Expand or collapse all category sections" style="border-radius:999px;">
-          <?= icon('chevron-up', 14) ?> <span id="toggleCatsAllTxt">Collapse categories</span>
-        </button>
       <?php endif; ?>
     </div>
   </div>
@@ -976,27 +972,7 @@ require __DIR__ . '/inc/header.php';
           const svg = btn.querySelector('svg');
           if (svg) svg.outerHTML = isHidden ? '<?= icon('chevron-up', 13) ?>' : '<?= icon('chevron-down', 13) ?>';
         }
-        const anyOpen = Array.from(document.querySelectorAll('.rec-cat-body')).some(b => !b.hidden);
-        const allCatsBtn = document.getElementById('toggleCatsAllBtn');
-        if (allCatsBtn) {
-          allCatsBtn.dataset.open = anyOpen ? '1' : '0';
-          const txt = document.getElementById('toggleCatsAllTxt');
-          if (txt) txt.textContent = anyOpen ? 'Collapse categories' : 'Expand categories';
-          const svg = allCatsBtn.querySelector('svg');
-          if (svg) svg.outerHTML = anyOpen ? '<?= icon('chevron-up', 14) ?>' : '<?= icon('chevron-down', 14) ?>';
-        }
       }
-      return;
-    }
-
-    const allCatsBtn = e.target.closest('#toggleCatsAllBtn');
-    if (allCatsBtn) {
-      const open = allCatsBtn.dataset.open === '1'; // currently open, so collapse
-      document.querySelectorAll('.rec-cat-body').forEach(b => b.hidden = open);
-      allCatsBtn.dataset.open = open ? '0' : '1';
-      const txt = document.getElementById('toggleCatsAllTxt');
-      if (txt) txt.textContent = open ? 'Expand categories' : 'Collapse categories';
-      allCatsBtn.querySelector('svg').outerHTML = open ? '<?= icon('chevron-down', 14) ?>' : '<?= icon('chevron-up', 14) ?>';
       return;
     }
 
@@ -1012,14 +988,6 @@ require __DIR__ . '/inc/header.php';
     const open = all.dataset.on !== '1';
     if (open) {
       document.querySelectorAll('.rec-cat-body').forEach(b => b.hidden = false);
-      const allCatsBtn = document.getElementById('toggleCatsAllBtn');
-      if (allCatsBtn) {
-        allCatsBtn.dataset.open = '1';
-        const txt = document.getElementById('toggleCatsAllTxt');
-        if (txt) txt.textContent = 'Collapse categories';
-        const svg = allCatsBtn.querySelector('svg');
-        if (svg) svg.outerHTML = '<?= icon('chevron-up', 14) ?>';
-      }
       document.querySelectorAll('.js-cat-btn').forEach(btn => {
         const txt = btn.querySelector('.cat-btn-txt');
         if (txt) txt.textContent = 'Collapse';

@@ -328,15 +328,18 @@ function report_pdf_bar(string $title, array $facts = [], array $alsoOffer = ['w
   </style>
 
   <div class="pdf-bar">
-    <div class="pdf-bar-id">
-      <div class="pdf-bar-k">Print preview</div>
-      <div class="pdf-bar-t" title="<?= e($title) ?>"><?= e($title) ?></div>
-      <?php if ($facts): ?>
-        <div class="pdf-bar-facts">
-          <?php foreach ($facts as $f): ?><span><?= e($f) ?></span><?php endforeach; ?>
-          <span><?= $landscape ? 'A4 landscape' : 'A4 portrait' ?></span>
-        </div>
-      <?php endif; ?>
+    <div class="pdf-bar-id" style="display:flex; align-items:center; gap:12px;">
+      <img src="<?= e(url('assets/img/iqac-logo.png')) ?>" alt="IQAC" style="height:34px; width:auto; object-fit:contain; background:#ffffff; padding:2px 6px; border-radius:6px; box-shadow:0 1px 3px rgba(0,0,0,0.2);">
+      <div>
+        <div class="pdf-bar-k">Print preview &middot; IQAC ATTS</div>
+        <div class="pdf-bar-t" title="<?= e($title) ?>"><?= e($title) ?></div>
+        <?php if ($facts): ?>
+          <div class="pdf-bar-facts">
+            <?php foreach ($facts as $f): ?><span><?= e($f) ?></span><?php endforeach; ?>
+            <span><?= $landscape ? 'A4 landscape' : 'A4 portrait' ?></span>
+          </div>
+        <?php endif; ?>
+      </div>
     </div>
 
     <div class="pdf-bar-do">

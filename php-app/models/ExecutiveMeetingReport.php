@@ -309,7 +309,7 @@ function em_target_rollup(array $targets): array
         'target'     => $target,
         'achieved'   => $achieved,
         'remaining'  => max($target - $achieved, 0),
-        'percentage' => $target > 0 ? round(($achieved / $target) * 100, 1) : null,
+        'percentage' => $target > 0 ? min(100.0, round(($achieved / $target) * 100, 1)) : null,
         'count'      => count($targets),
         'unlinked'   => $unlinked,
     ];

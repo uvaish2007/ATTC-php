@@ -1269,11 +1269,11 @@ require __DIR__ . '/inc/header.php';
   </label>
 
   <!-- Executive Meeting (FEAT-07) -->
-  <label class="fb-field" title="Achievements submitted during EM1 or EM2">
+  <label class="fb-field" title="Achievements submitted during Executive Meetings">
     <span class="fb-k">EM Duration</span>
     <select name="em" onchange="this.form.submit()">
       <option value="all" <?= $em === 'all' ? 'selected' : '' ?>>All</option>
-      <?php foreach (EM_MEETINGS as $emKey => $emName): ?>
+      <?php foreach (em_filter_options($academicYear ?: null, $em) as $emKey => $emName): ?>
         <option value="<?= e($emKey) ?>" <?= $em === $emKey ? 'selected' : '' ?>><?= e(em_filter_label($emKey, $academicYear ?: null)) ?></option>
       <?php endforeach; ?>
     </select>

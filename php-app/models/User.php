@@ -38,7 +38,113 @@ function user_find(int $id): ?array
     return $row ?: null;
 }
 
-function user_create(string $name, string $email, string $password, string $role, ?string $department, ?string $phone): array
+/**
+ * Validate unique active HoD per department and single institutional Dean.
+ *
+ * Rule A: Each department must have a maximum of ONE active Head of Department (HoD).
+ * Rule B: The entire institution must have a maximum of ONE active Dean.
+ *
+ * @param string $role Role being assigned ('Admin', 'Dean', 'HoD', etc.)
+ * @param string|null $department Department being assigned
+ * @param int $status Active (1) or Inactive (0) status
+ * @param int|null $excludeUserId User ID to exclude (e.g. self during updates)
+ * @param PDO|null $pdo Optional PDO instance (e.g. inside a transaction)
+ * @return array [bool $ok, string $error]
+ */
+function user_validate_role_assignment(string $role, ?string $department, int $status = 1, ?int $excludeUserId = null, ?PDO $pdo = null): array
+{
+    // If the account is being deactivated (status === 0), it releases any active position
+    if ($status === 0) {
+        return [true, ''];
+    }
+
+    $pdo = $pdo ?? db();
+    $role = trim($role);
+
+    // Rule B — One Dean Across the Institution
+    if ($role === 'Dean') {
+        $sql = "SELECT id, name, email FROM users WHERE role = 'Dean' AND status = 1";
+        $params = [];
+        if ($excludeUserId !== null && $excludeUserId > 0) {
+            $sql .= " AND id <> ?";
+            $params[] = $excludeUserId;
+        }
+        $sql .= " LIMIT 1 FOR UPDATE";
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute($params);
+        $existing = $stmt->fetch(PDO::FETCH_ASSOC);
+        if ($existing) {
+            return [false, 'An active Dean is already assigned to this institution. Deactivate or reassign the existing Dean before assigning another user.'];
+        }
+    }
+
+    // Rule A — One HoD per Department
+    if ($role === 'HoD') {
+        $dept = trim((string)$department);
+        if ($dept === '' || $dept === '__UNASSIGNED_DEPT__') {
+            return [false, 'Department is required for Head of Department.'];
+        }
+
+        require_once __DIR__ . '/../inc/helpers.php';
+        $variants = [$dept];
+        if (function_exists('department_variants')) {
+            $v = department_variants($dept);
+            if (!empty($v)) {
+                $variants = array_merge($variants, $v);
+            }
+        }
+
+        // Match department table code and name
+        try {
+            $allDepts = $pdo->query("SELECT name, code FROM departments")->fetchAll(PDO::FETCH_ASSOC);
+            foreach ($allDepts as $d) {
+                if (strcasecmp($dept, (string)$d['code']) === 0 || strcasecmp($dept, (string)$d['name']) === 0) {
+                    $variants[] = (string)$d['code'];
+                    $variants[] = (string)$d['name'];
+                } elseif (function_exists('department_names_match') && department_names_match($dept, (string)$d['name'])) {
+                    $variants[] = (string)$d['code'];
+                    $variants[] = (string)$d['name'];
+                }
+            }
+        } catch (\Throwable $e) {}
+
+        $variants = array_values(array_unique(array_filter($variants)));
+        $placeholders = implode(',', array_fill(0, count($variants), '?'));
+
+        $sql = "SELECT id, name, email, department FROM users WHERE role = 'HoD' AND status = 1 AND department IN ($placeholders)";
+        $params = $variants;
+        if ($excludeUserId !== null && $excludeUserId > 0) {
+            $sql .= " AND id <> ?";
+            $params[] = $excludeUserId;
+        }
+        $sql .= " LIMIT 1 FOR UPDATE";
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute($params);
+        $existing = $stmt->fetch(PDO::FETCH_ASSOC);
+        if ($existing) {
+            return [false, 'This department already has an active HoD. Deactivate or reassign the existing HoD before assigning another user.'];
+        }
+    }
+
+    return [true, ''];
+}
+
+function user_active_dean(?PDO $pdo = null): ?array
+{
+    $pdo = $pdo ?? db();
+    $stmt = $pdo->query("SELECT id, name, email, role, department, status FROM users WHERE role = 'Dean' AND status = 1 LIMIT 1");
+    $r = $stmt->fetch(PDO::FETCH_ASSOC);
+    return $r ?: null;
+}
+
+function user_active_hods(?PDO $pdo = null): array
+{
+    $pdo = $pdo ?? db();
+    $stmt = $pdo->query("SELECT id, name, email, role, department, status FROM users WHERE role = 'HoD' AND status = 1");
+    return $stmt->fetchAll(PDO::FETCH_ASSOC);
+}
+
+function user_create(string $name, string $email, string $password, string $role, ?string $department, ?string $phone, int $status = 1): array
 {
     $name = trim($name);
     $email = trim($email);
@@ -52,17 +158,44 @@ function user_create(string $name, string $email, string $password, string $role
         return [false, 'Invalid role.'];
     }
 
-    $stmt = db()->prepare('SELECT id FROM users WHERE email = ?');
-    $stmt->execute([$email]);
-    if ($stmt->fetch()) {
-        return [false, 'A user with that email already exists.'];
+    $pdo = db();
+    $inTx = $pdo->inTransaction();
+    if (!$inTx) {
+        $pdo->beginTransaction();
     }
 
-    $hash = password_hash($password, PASSWORD_BCRYPT);
-    $stmt = db()->prepare('INSERT INTO users (name, email, password, role, department, phone) VALUES (?, ?, ?, ?, ?, ?)');
-    $stmt->execute([$name, $email, $hash, $role, $department ?: null, $phone ?: null]);
+    try {
+        $stmt = $pdo->prepare('SELECT id FROM users WHERE email = ? FOR UPDATE');
+        $stmt->execute([$email]);
+        if ($stmt->fetch()) {
+            if (!$inTx && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            return [false, 'A user with that email already exists.'];
+        }
 
-    return [true, 'User created.'];
+        [$valOk, $valMsg] = user_validate_role_assignment($role, $department, $status, null, $pdo);
+        if (!$valOk) {
+            if (!$inTx && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            return [false, $valMsg];
+        }
+
+        $hash = password_hash($password, PASSWORD_BCRYPT);
+        $stmt = $pdo->prepare('INSERT INTO users (name, email, password, role, department, phone, status) VALUES (?, ?, ?, ?, ?, ?, ?)');
+        $stmt->execute([$name, $email, $hash, $role, $department ?: null, $phone ?: null, $status]);
+
+        if (!$inTx) {
+            $pdo->commit();
+        }
+        return [true, 'User created.'];
+    } catch (\Throwable $e) {
+        if (!$inTx && $pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        return [false, $e->getMessage()];
+    }
 }
 
 function user_update(int $id, string $name, string $email, string $role, ?string $department, ?string $phone, int $status): array
@@ -74,21 +207,60 @@ function user_update(int $id, string $name, string $email, string $role, ?string
         return [false, 'Name and email are required.'];
     }
 
-    if (!user_find($id)) {
-        return [false, 'User not found.'];
+    $validRoles = ['Admin', 'Principal', 'Director', 'Dean', 'HoD', 'Coordinator', 'Faculty'];
+    if (!in_array($role, $validRoles, true)) {
+        return [false, 'Invalid role.'];
     }
 
-    $stmt = db()->prepare('SELECT id FROM users WHERE email = ? AND id <> ?');
-    $stmt->execute([$email, $id]);
-    if ($stmt->fetch()) {
-        return [false, 'Another user already uses that email.'];
+    $pdo = db();
+    $inTx = $pdo->inTransaction();
+    if (!$inTx) {
+        $pdo->beginTransaction();
     }
 
-    $stmt = db()->prepare('UPDATE users SET name = ?, email = ?, role = ?, department = ?, phone = ?, status = ? WHERE id = ?');
-    $stmt->execute([$name, $email, $role, $department ?: null, $phone ?: null, $status, $id]);
+    try {
+        $stmt = $pdo->prepare('SELECT * FROM users WHERE id = ? FOR UPDATE');
+        $stmt->execute([$id]);
+        $curr = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$curr) {
+            if (!$inTx && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            return [false, 'User not found.'];
+        }
 
-    return [true, 'User updated.'];
+        $stmt = $pdo->prepare('SELECT id FROM users WHERE email = ? AND id <> ? FOR UPDATE');
+        $stmt->execute([$email, $id]);
+        if ($stmt->fetch()) {
+            if (!$inTx && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            return [false, 'Another user already uses that email.'];
+        }
+
+        [$valOk, $valMsg] = user_validate_role_assignment($role, $department, $status, $id, $pdo);
+        if (!$valOk) {
+            if (!$inTx && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            return [false, $valMsg];
+        }
+
+        $stmt = $pdo->prepare('UPDATE users SET name = ?, email = ?, role = ?, department = ?, phone = ?, status = ? WHERE id = ?');
+        $stmt->execute([$name, $email, $role, $department ?: null, $phone ?: null, $status, $id]);
+
+        if (!$inTx) {
+            $pdo->commit();
+        }
+        return [true, 'User updated.'];
+    } catch (\Throwable $e) {
+        if (!$inTx && $pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        return [false, $e->getMessage()];
+    }
 }
+
 
 function user_delete(int $id): array
 {

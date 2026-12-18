@@ -5,14 +5,8 @@ $dashYear   = $data['scope']['year'] ?? ($year ?? active_academic_year());
 $emDash     = em_status($dashYear);
 $emDashFmt  = fn(string $d): string => date('d M Y', strtotime($d));
 
-$isEm1Active = ($emDash['configured'] ?? false)
-    && ($emDash['current'] === 'em1' || ($emDash['em1']['state'] ?? '') === 'ACTIVE')
-    && empty($emDash['em1_locked']);
-$isEm2Active = ($emDash['configured'] ?? false)
-    && ($emDash['current'] === 'em2' || ($emDash['em2']['state'] ?? '') === 'ACTIVE');
-
-$canPresent    = $isEm1Active || $isEm2Active;
-$activeMeeting = $isEm1Active ? 'em1' : ($isEm2Active ? 'em2' : null);
+$canPresent    = ($emDash['configured'] ?? false) && !empty($emDash['current']);
+$activeMeeting = $emDash['current'] ?? null;
 
 $dashPresentUrl = '';
 if ($canPresent) {
@@ -34,10 +28,11 @@ if ($canPresent) {
     <div class="em-dash-main">
       <div class="em-dash-k"><?= icon('calendar', 13) ?> Current Executive Meeting &middot; <?= e($emDash['year']) ?></div>
       <?php if (!$emDash['configured']): ?>
-        <div class="em-dash-v"><?= e(EM_NOT_CONFIGURED_MESSAGE) ?></div>
+        <div class="em-dash-v">Executive Meeting schedule is not configured for Academic Year <?= e($emDash['year']) ?>.</div>
+        <div class="em-dash-s">Academic Year <?= e($emDash['year']) ?> is open, but Executive Meetings have not been scheduled yet.</div>
         <?php if (($user['role'] ?? '') === 'Admin'): ?>
           <a class="em-dash-link" href="<?= e(url('em-schedule.php')) ?>">
-            Configure the EM1 / EM2 schedule &rarr;
+            Configure the Executive Meeting schedule &rarr;
           </a>
         <?php endif; ?>
       <?php else: ?>
@@ -49,25 +44,20 @@ if ($canPresent) {
     <?php if ($emDash['configured']): ?>
       <?php $sch = $emDash['schedule']; ?>
       <div class="em-dash-meetings">
-        <?php foreach (EM_MEETINGS as $key => $name): ?>
+        <?php foreach (em_scheduled_meetings($dashYear) as $key => $name): ?>
           <?php
-            if ($emDash['current'] === $key) {
-                [$pillClass, $pillText] = ['active', 'Active'];
-            } elseif ($key === 'em1' && $emDash['em1_locked']) {
-                [$pillClass, $pillText] = ['locked', 'Closed'];
-            } elseif ($key === 'em2' && $emDash['state'] === EM_STATE_EM2_ENDED) {
-                [$pillClass, $pillText] = ['locked', 'Closed'];
-            } else {
-                [$pillClass, $pillText] = ['newer', 'Upcoming'];
-            }
+            $num = (int) substr($key, 2);
+            $m = $emDash['meetings'][$num] ?? null;
+            $pillClass = $m['pill'] ?? 'newer';
+            $pillText  = $m['pill_text'] ?? 'Scheduled';
           ?>
           <div class="em-dash-meeting">
             <div class="em-dash-name"><?= e($name) ?> <span class="ay-pill <?= $pillClass ?>"><?= e($pillText) ?></span></div>
             <div class="em-dash-dates"><?= e($emDashFmt($sch[$key . '_start'])) ?> – <?= e($emDashFmt($sch[$key . '_end'])) ?></div>
-            <?php if ($key === 'em1' && $emDash['em1_locked']): ?>
-              <div style="font-size:11px; color:#B91C1C; margin-top:2px;">EM1 Ended: <?= e($emDashFmt($sch['em1_end'])) ?></div>
-            <?php elseif ($key === 'em2' && $emDash['em2_active']): ?>
-              <div style="font-size:11px; color:#047857; margin-top:2px;">EM2 Started: <?= e($emDashFmt($sch['em2_start'])) ?></div>
+            <?php if (!empty($m['completed'])): ?>
+              <div style="font-size:11px; color:#B91C1C; margin-top:2px;">Freezed / Completed</div>
+            <?php elseif (($m['state'] ?? '') === 'ACTIVE'): ?>
+              <div style="font-size:11px; color:#047857; margin-top:2px;">In Progress</div>
             <?php endif; ?>
           </div>
         <?php endforeach; ?>

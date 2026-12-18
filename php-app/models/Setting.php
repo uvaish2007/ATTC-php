@@ -26,6 +26,16 @@ function setting_get(string $name, ?string $default = null): ?string
     return $g_settings_cache[$name] ?? $default;
 }
 
+function setting_clear_cache(?string $name = null): void
+{
+    global $g_settings_cache;
+    if ($name === null) {
+        $g_settings_cache = [];
+    } else {
+        unset($g_settings_cache[$name]);
+    }
+}
+
 function setting_set(string $name, string $value, ?int $userId = null): void
 {
     global $g_settings_cache;

@@ -20,9 +20,15 @@ $cards = [
 ?>
 
 <div class="page-head">
-  <div>
-    <h1>Welcome, <?= e($firstName) ?></h1>
-    <div class="sub">Your submissions and their status</div>
+  <div style="display:flex; align-items:center; gap:16px;">
+    <picture>
+      <source srcset="<?= e(url('assets/img/iqac-logo.webp')) ?>" type="image/webp">
+      <img src="<?= e(url('assets/img/iqac-logo.png')) ?>" alt="Official IQAC Logo" style="height:52px; width:auto; max-width:76px; object-fit:contain; flex-shrink:0; filter:drop-shadow(0 2px 8px rgba(0,0,0,0.08));">
+    </picture>
+    <div>
+      <h1>Welcome, <?= e($firstName) ?></h1>
+      <div class="sub">Your submissions and their status &middot; IQAC Faculty Portal</div>
+    </div>
   </div>
   <div class="actions">
     <form method="get" class="fbar fbar-bare">
@@ -38,11 +44,11 @@ $cards = [
       </label>
 
       <?php ?>
-      <label class="fb-field" title="Executive Meeting duration — filter records by EM1 or EM2 period">
+      <label class="fb-field" title="Executive Meeting duration — filter records by EM period">
         <span class="fb-k">EM Duration</span>
         <select name="em" onchange="this.form.submit()">
           <option value="all" <?= ($data['scope']['em'] ?? 'all') === 'all' ? 'selected' : '' ?>>All</option>
-          <?php foreach (array_keys(EM_MEETINGS) as $emKey): ?>
+          <?php foreach (em_filter_options($data['scope']['year'] ?? null, $data['scope']['em'] ?? null) as $emKey => $emName): ?>
             <option value="<?= e($emKey) ?>" <?= ($data['scope']['em'] ?? '') === $emKey ? 'selected' : '' ?>>
               <?= e(em_filter_label($emKey, $data['scope']['year'] ?? null)) ?>
             </option>

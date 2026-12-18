@@ -14,6 +14,8 @@ $params  = array_filter([
     'academic_year' => $rawYear ?: null,
     'year'          => $rawYear ?: null,
     'em'            => ($em && $em !== 'all') ? $em : null,
+    'from'          => input('from') ?: null,
+    'to'            => input('to') ?: null,
     'format'        => in_array((string) input('format'), ['word', 'excel', 'pdf'], true) ? (string) input('format') : null,
 ]);
 

@@ -424,6 +424,9 @@ a.cal-day:hover {
 
   <?php if ($canManage && $ready): ?>
     <div class="actions">
+      <a class="btn btn-outline btn-sm" href="<?= e(url('announcements-archive.php')) ?>">
+        <?= icon('archive', 14) ?> Archive
+      </a>
       <button class="btn btn-primary btn-sm" onclick="newAnnouncement()">
         <?= icon('plus') ?> New Announcement
       </button>
@@ -436,6 +439,17 @@ a.cal-day:hover {
     </div>
   <?php endif; ?>
 </div>
+
+<?php if ($canManage && $ready): ?>
+  <div class="tabs" role="tablist">
+    <a class="tab active" href="<?= e(url('announcements.php')) ?>">
+      <?= icon('megaphone', 15) ?> Announcements
+    </a>
+    <a class="tab" href="<?= e(url('announcements-archive.php')) ?>">
+      <?= icon('archive', 15) ?> Archive
+    </a>
+  </div>
+<?php endif; ?>
 
 <?php if (!$ready): ?>
 

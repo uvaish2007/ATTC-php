@@ -1,9 +1,67 @@
 <?php
 require_once __DIR__ . '/../inc/db.php';
 
-function template_columns(): array
+function template_resolve_column_label(array $c, ?string $year = null, ?string $em = null, ?string $from = null, ?string $to = null): string
 {
-    return db()->query('SELECT * FROM report_columns ORDER BY sort_order, id')->fetchAll();
+    $field  = $c['field'] ?? '';
+    $colKey = $c['col_key'] ?? '';
+    $label  = (string) ($c['label'] ?? '');
+
+    $year = $year ?: active_academic_year();
+    require_once __DIR__ . '/ExecutiveMeeting.php';
+    $sch = em_schedule_for_year($year);
+
+    $fmtDate = fn(string $d): string => date('d.m.y', strtotime($d));
+
+    $isP1 = ($field === 'achieved_p1' || $colKey === 'achieved_from' || preg_match('/^Achieved\s*\(From\s+[\d\.]+/i', $label));
+    if ($isP1) {
+        if ($sch && !empty($sch['em1_start']) && !empty($sch['em1_end'])) {
+            return 'Achieved (From ' . $fmtDate($sch['em1_start']) . ' to ' . $fmtDate($sch['em1_end']) . ')';
+        }
+        return 'Achieved (Period 1)';
+    }
+
+    $isP2 = ($field === 'achieved_p2' || $colKey === 'achieved_during' || preg_match('/^Achieved\s*\(During\s+[\d\.]+/i', $label));
+    if ($isP2) {
+        if ($sch && !empty($sch['em2_start']) && !empty($sch['em2_end'])) {
+            return 'Achieved (During ' . $fmtDate($sch['em2_start']) . ' to ' . $fmtDate($sch['em2_end']) . ')';
+        }
+        return 'Achieved (Period 2)';
+    }
+
+    if ($field === 'achieved_value') {
+        if ($from && $to) {
+            return 'Achieved (' . $fmtDate($from) . ' to ' . $fmtDate($to) . ')';
+        }
+        if ($em && $em !== 'all' && isset(EM_MEETINGS[$em])) {
+            $w = em_filter_window($em, $year);
+            if ($w && empty($w['empty'])) {
+                return 'Achieved (' . $fmtDate($w['from']) . ' to ' . $fmtDate($w['to']) . ')';
+            }
+            return 'Achieved (' . (EM_MEETINGS[$em] ?? $em) . ')';
+        }
+        return 'Achieved';
+    }
+
+    return $label;
+}
+
+function template_resolve_columns(array $columns, ?string $year = null, ?string $em = null, ?string $from = null, ?string $to = null): array
+{
+    foreach ($columns as &$c) {
+        $c['label'] = template_resolve_column_label($c, $year, $em, $from, $to);
+    }
+    unset($c);
+    return $columns;
+}
+
+function template_columns(?string $year = null, ?string $em = null, bool $resolve = true, ?string $from = null, ?string $to = null): array
+{
+    $cols = db()->query('SELECT * FROM report_columns ORDER BY sort_order, id')->fetchAll();
+    if ($resolve) {
+        return template_resolve_columns($cols, $year ?: active_academic_year(), $em, $from, $to);
+    }
+    return $cols;
 }
 
 function template_label_columns(): array

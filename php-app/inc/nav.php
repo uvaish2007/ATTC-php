@@ -7,56 +7,56 @@ function navigation_for(string $role): array
         'Admin' => [
             ['section' => 'Overview',  'label' => 'Dashboard',            'path' => 'dashboard.php',            'icon' => 'dashboard'],
             ['section' => 'Overview',  'label' => 'Announcements',        'path' => 'announcements.php',        'icon' => 'megaphone', 'badge' => 'announcements'],
-
-            ['section' => 'Overview',  'label' => 'Announcement Archive', 'path' => 'announcements-archive.php', 'icon' => 'archive'],
-            ['section' => 'Workspace', 'label' => 'Approvals',            'path' => 'approvals.php',            'icon' => 'approvals', 'badge' => 'approvals'],
-            ['section' => 'Workspace', 'label' => 'Metric Management',    'path' => 'admin-metrics.php',        'icon' => 'target'],
             ['section' => 'Workspace', 'label' => 'Academic Year',        'path' => 'academic-years.php',       'icon' => 'calendar'],
+            ['section' => 'Workspace', 'label' => 'Metric Management',    'path' => 'admin-metrics.php',        'icon' => 'target'],
+            ['section' => 'Workspace', 'label' => 'Fix Targets',          'path' => 'targets.php',              'icon' => 'target', 'badge' => 'targets'],
             ['section' => 'Workspace', 'label' => 'EM Schedule Manager',  'path' => 'em-schedule.php',          'icon' => 'clock'],
             ['section' => 'Workspace', 'label' => 'Reports',              'path' => 'reports.php',              'icon' => 'reports'],
+            ['section' => 'Workspace', 'label' => 'Faculty Profile',      'path' => 'faculty.php',              'icon' => 'graduation'],
             ['section' => 'Workspace', 'label' => 'Faculty Achievements', 'path' => 'faculty-achievements.php', 'icon' => 'award'],
-            ['section' => 'Manage',    'label' => 'Users',                'path' => 'users.php',                'icon' => 'users'],
+            ['section' => 'Workspace', 'label' => 'Approvals',            'path' => 'approvals.php',            'icon' => 'approvals', 'badge' => 'approvals'],
             ['section' => 'Manage',    'label' => 'Departments',          'path' => 'departments.php',          'icon' => 'building'],
-            ['section' => 'Manage',    'label' => 'Targets',              'path' => 'targets.php',              'icon' => 'target', 'badge' => 'targets'],
+            ['section' => 'Manage',    'label' => 'Users',                'path' => 'users.php',                'icon' => 'users'],
             ['section' => 'Manage',    'label' => 'Report Template',      'path' => 'report-template.php',      'icon' => 'reports'],
-
             ['section' => 'Account',   'label' => 'Settings',             'path' => 'settings.php',             'icon' => 'settings', 'badge' => 'password_requests'],
         ],
         'Principal' => [
             ['section' => 'Overview',  'label' => 'Dashboard',            'path' => 'dashboard.php',            'icon' => 'dashboard'],
             ['section' => 'Overview',  'label' => 'Announcements',        'path' => 'announcements.php',        'icon' => 'megaphone', 'badge' => 'announcements'],
-            ['section' => 'Workspace', 'label' => 'Upload Data',          'path' => 'upload.php',               'icon' => 'upload'],
             ['section' => 'Workspace', 'label' => 'Reports',              'path' => 'reports.php',              'icon' => 'reports'],
+            ['section' => 'Workspace', 'label' => 'Faculty Profile',      'path' => 'faculty.php',              'icon' => 'graduation'],
             ['section' => 'Workspace', 'label' => 'Faculty Achievements', 'path' => 'faculty-achievements.php', 'icon' => 'award'],
-            ['section' => 'Manage',    'label' => 'Targets',              'path' => 'targets.php',              'icon' => 'target', 'badge' => 'targets'],
+            ['section' => 'Manage',    'label' => 'Fix Targets',          'path' => 'targets.php',              'icon' => 'target', 'badge' => 'targets'],
             ['section' => 'Account',   'label' => 'Profile',              'path' => 'profile.php',              'icon' => 'user'],
         ],
         'Director' => [
             ['section' => 'Overview',  'label' => 'Dashboard',            'path' => 'dashboard.php',            'icon' => 'dashboard'],
             ['section' => 'Overview',  'label' => 'Announcements',        'path' => 'announcements.php',        'icon' => 'megaphone', 'badge' => 'announcements'],
             ['section' => 'Workspace', 'label' => 'Reports',              'path' => 'reports.php',              'icon' => 'reports'],
+            ['section' => 'Workspace', 'label' => 'Faculty Profile',      'path' => 'faculty.php',              'icon' => 'graduation'],
             ['section' => 'Workspace', 'label' => 'Faculty Achievements', 'path' => 'faculty-achievements.php', 'icon' => 'award'],
-            ['section' => 'Manage',    'label' => 'Targets',              'path' => 'targets.php',              'icon' => 'target', 'badge' => 'targets'],
+            ['section' => 'Manage',    'label' => 'Fix Targets',          'path' => 'targets.php',              'icon' => 'target', 'badge' => 'targets'],
             ['section' => 'Account',   'label' => 'Profile',              'path' => 'profile.php',              'icon' => 'user'],
         ],
         'Dean' => [
             ['section' => 'Menu',    'label' => 'Dashboard',            'path' => 'dashboard.php',            'icon' => 'dashboard'],
             ['section' => 'Menu',    'label' => 'Approvals',            'path' => 'approvals.php',            'icon' => 'approvals', 'badge' => 'approvals'],
             ['section' => 'Menu',    'label' => 'Announcements',        'path' => 'announcements.php',        'icon' => 'megaphone', 'badge' => 'announcements'],
+            ['section' => 'Menu',    'label' => 'Fix Targets',          'path' => 'targets.php',              'icon' => 'target', 'badge' => 'targets'],
             ['section' => 'Menu',    'label' => 'Reports',              'path' => 'reports.php',              'icon' => 'reports'],
+            ['section' => 'Menu',    'label' => 'Faculty Profile',      'path' => 'faculty.php',              'icon' => 'graduation'],
             ['section' => 'Menu',    'label' => 'Faculty Achievements', 'path' => 'faculty-achievements.php', 'icon' => 'award'],
-            ['section' => 'Menu',    'label' => 'Targets',              'path' => 'targets.php',              'icon' => 'target', 'badge' => 'targets'],
             ['section' => 'Account', 'label' => 'Profile',              'path' => 'profile.php',              'icon' => 'user'],
         ],
         'HoD' => [
             ['section' => 'Overview',  'label' => 'Dashboard',            'path' => 'dashboard.php',            'icon' => 'dashboard'],
             ['section' => 'Overview',  'label' => 'Announcements',        'path' => 'announcements.php',        'icon' => 'megaphone', 'badge' => 'announcements'],
             ['section' => 'Workspace', 'label' => 'Upload Data',          'path' => 'upload.php',               'icon' => 'upload'],
+            ['section' => 'Workspace', 'label' => 'Fix Targets',          'path' => 'targets.php',              'icon' => 'target'],
             ['section' => 'Workspace', 'label' => 'Review Records',       'path' => 'approvals.php',            'icon' => 'approvals', 'badge' => 'approvals'],
             ['section' => 'Workspace', 'label' => 'Reports',              'path' => 'reports.php',              'icon' => 'reports'],
+            ['section' => 'Workspace', 'label' => 'Faculty Profile',      'path' => 'faculty.php',              'icon' => 'graduation'],
             ['section' => 'Workspace', 'label' => 'Faculty Achievements', 'path' => 'faculty-achievements.php', 'icon' => 'award'],
-            ['section' => 'Manage',    'label' => 'Faculty',              'path' => 'faculty.php',              'icon' => 'graduation'],
-            ['section' => 'Manage',    'label' => 'Targets',              'path' => 'targets.php',              'icon' => 'target'],
             ['section' => 'Account',   'label' => 'Profile',              'path' => 'profile.php',              'icon' => 'user'],
         ],
         'Coordinator' => [
@@ -65,6 +65,7 @@ function navigation_for(string $role): array
             ['section' => 'Workspace', 'label' => 'Upload Data',          'path' => 'upload.php',               'icon' => 'upload'],
             ['section' => 'Workspace', 'label' => 'Approvals',            'path' => 'approvals.php',            'icon' => 'approvals', 'badge' => 'approvals'],
             ['section' => 'Workspace', 'label' => 'Reports',              'path' => 'reports.php',              'icon' => 'reports'],
+            ['section' => 'Workspace', 'label' => 'Faculty Profile',      'path' => 'faculty.php',              'icon' => 'graduation'],
             ['section' => 'Workspace', 'label' => 'Faculty Achievements', 'path' => 'faculty-achievements.php', 'icon' => 'award'],
             ['section' => 'Workspace', 'label' => 'My Report',            'path' => 'individual-faculty-report.php', 'icon' => 'file-text'],
             ['section' => 'Account',   'label' => 'Profile',              'path' => 'profile.php',              'icon' => 'user'],
@@ -78,15 +79,6 @@ function navigation_for(string $role): array
             ['section' => 'Account',   'label' => 'Profile',              'path' => 'profile.php',              'icon' => 'user'],
         ],
     ];
-
-    if (in_array($role, ['Admin', 'Principal', 'Director', 'Dean', 'Coordinator'], true)) {
-        $items[$role][] = [
-            'section' => $role === 'Admin' ? 'Manage' : 'Workspace',
-            'label'   => 'Faculty',
-            'path'    => 'faculty.php',
-            'icon'    => 'graduation',
-        ];
-    }
 
     return $items[$role] ?? [];
 }

@@ -100,6 +100,15 @@ require __DIR__ . '/inc/header.php';
   </div>
 </div>
 
+<div class="tabs" role="tablist">
+  <a class="tab" href="<?= e(url('announcements.php')) ?>">
+    <?= icon('megaphone', 15) ?> Announcements
+  </a>
+  <a class="tab active" href="<?= e(url('announcements-archive.php')) ?>">
+    <?= icon('archive', 15) ?> Archive
+  </a>
+</div>
+
 <?php if (!$archiveReady): ?>
 
   <!-- The archive table has not been created yet -->

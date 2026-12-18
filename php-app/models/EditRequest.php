@@ -51,15 +51,27 @@ function edit_requests_table_init(): void
     try {
         db()->exec($sql);
 
-        // Check if decision_comment / decided_at exist, add them if missing
-        $check = db()->query("SHOW COLUMNS FROM `edit_requests` LIKE 'decision_comment'");
-        if (!$check || !$check->fetch()) {
-            db()->exec("ALTER TABLE `edit_requests` ADD COLUMN `decision_comment` TEXT NULL AFTER `admin_comments`");
-            db()->exec("ALTER TABLE `edit_requests` ADD COLUMN `decided_at` DATETIME NULL AFTER `processed_at`");
-            db()->exec("ALTER TABLE `edit_requests` ADD COLUMN `completed_at` DATETIME NULL AFTER `decided_at`");
-            db()->exec("UPDATE `edit_requests` SET `decision_comment` = `admin_comments`, `decided_at` = `processed_at` WHERE `decision_comment` IS NULL");
+        // Check if decision_comment / decided_at / correction / hod_comments / category exist, add them if missing
+        $existingCols = db()->query("SHOW COLUMNS FROM `edit_requests`")->fetchAll(PDO::FETCH_COLUMN);
+        $colDefs = [
+            'category'       => "ALTER TABLE `edit_requests` ADD COLUMN `category` VARCHAR(100) NULL AFTER `academic_year`",
+            'correction'     => "ALTER TABLE `edit_requests` ADD COLUMN `correction` TEXT NULL AFTER `reason`",
+            'hod_comments'   => "ALTER TABLE `edit_requests` ADD COLUMN `hod_comments` TEXT NULL AFTER `correction`",
+            'admin_comments' => "ALTER TABLE `edit_requests` ADD COLUMN `admin_comments` TEXT NULL AFTER `decision_comment`",
+            'decision_comment' => "ALTER TABLE `edit_requests` ADD COLUMN `decision_comment` TEXT NULL",
+            'decided_at'     => "ALTER TABLE `edit_requests` ADD COLUMN `decided_at` DATETIME NULL",
+            'completed_at'   => "ALTER TABLE `edit_requests` ADD COLUMN `completed_at` DATETIME NULL",
+            'processed_by'   => "ALTER TABLE `edit_requests` ADD COLUMN `processed_by` INT NULL",
+            'processed_at'   => "ALTER TABLE `edit_requests` ADD COLUMN `processed_at` DATETIME NULL",
+            'updated_at'     => "ALTER TABLE `edit_requests` ADD COLUMN `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP",
+        ];
+        foreach ($colDefs as $cName => $cSql) {
+            if (!in_array($cName, $existingCols, true)) {
+                try {
+                    db()->exec($cSql);
+                } catch (\Throwable $e) {}
+            }
         }
-
         $initialized = true;
     } catch (\PDOException $e) {
         error_log('edit_requests_table_init failed: ' . $e->getMessage());

@@ -3,7 +3,16 @@ require_once __DIR__ . '/../inc/db.php';
 require_once __DIR__ . '/Setting.php';
 require_once __DIR__ . '/Target.php';   
 
-const EM_MEETINGS = ['em1' => 'EM1', 'em2' => 'EM2'];
+const EM_MAX_MEETINGS = 24;
+
+const EM_MEETINGS = [
+    'em1' => 'EM1',   'em2' => 'EM2',   'em3' => 'EM3',   'em4' => 'EM4',
+    'em5' => 'EM5',   'em6' => 'EM6',   'em7' => 'EM7',   'em8' => 'EM8',
+    'em9' => 'EM9',   'em10' => 'EM10', 'em11' => 'EM11', 'em12' => 'EM12',
+    'em13' => 'EM13', 'em14' => 'EM14', 'em15' => 'EM15', 'em16' => 'EM16',
+    'em17' => 'EM17', 'em18' => 'EM18', 'em19' => 'EM19', 'em20' => 'EM20',
+    'em21' => 'EM21', 'em22' => 'EM22', 'em23' => 'EM23', 'em24' => 'EM24',
+];
 
 /* States a year's schedule can be in at a given moment. */
 const EM_STATE_NOT_CONFIGURED = 'NOT_CONFIGURED';
@@ -47,6 +56,27 @@ function em_parse_date(?string $value): ?string
     return ($d && $d->format('Y-m-d') === $value) ? $value : null;
 }
 
+function em_scheduled_meetings(?string $year = null): array
+{
+    $schedule = em_schedule_for_year($year);
+    if (!$schedule) {
+        return [];
+    }
+    $res = [];
+    for ($i = 1; $i <= EM_MAX_MEETINGS; $i++) {
+        $key = 'em' . $i;
+        if (!empty($schedule[$key . '_start']) && !empty($schedule[$key . '_end'])) {
+            $res[$key] = EM_MEETINGS[$key] ?? ('EM' . $i);
+        }
+    }
+    return $res;
+}
+
+function em_count_scheduled_meetings(?string $year = null): int
+{
+    return count(em_scheduled_meetings($year));
+}
+
 function em_schedule_for_year(?string $year = null): ?array
 {
     $year = $year ?: active_academic_year();
@@ -62,12 +92,30 @@ function em_schedule_for_year(?string $year = null): ?array
         return $cache[$year] = null;
     }
 
-    [$ok, , $clean] = em_schedule_validate(
-        $year,
-        $data['em1_start'] ?? null, $data['em1_end'] ?? null,
-        $data['em2_start'] ?? null, $data['em2_end'] ?? null
-    );
-    if (!$ok) {
+    $dates = [];
+    $hasAny = false;
+    for ($i = 1; $i <= EM_MAX_MEETINGS; $i++) {
+        $k = 'em' . $i;
+        $s = em_parse_date($data[$k . '_start'] ?? null);
+        $e = em_parse_date($data[$k . '_end'] ?? null);
+        if ($s !== null && $e !== null) {
+            $dates[$k . '_start'] = $s;
+            $dates[$k . '_end']   = $e;
+            $dates[$k . '_completed'] = !empty($data[$k . '_completed']);
+            if (!empty($data[$k . '_completed_at'])) {
+                $dates[$k . '_completed_at'] = $data[$k . '_completed_at'];
+            }
+            if (!empty($data[$k . '_completed_by'])) {
+                $dates[$k . '_completed_by'] = (int) $data[$k . '_completed_by'];
+            }
+            $hasAny = true;
+        } else {
+            $dates[$k . '_start'] = null;
+            $dates[$k . '_end']   = null;
+            $dates[$k . '_completed'] = false;
+        }
+    }
+    if (!$hasAny) {
         return $cache[$year] = null;
     }
 
@@ -89,17 +137,58 @@ function em_schedule_for_year(?string $year = null): ?array
     } catch (\PDOException $e) {
     }
 
-    $dates = [
-        'em1_start' => $clean['em1_start'] ?? null,
-        'em1_end'   => $clean['em1_end'] ?? null,
-        'em2_start' => $clean['em2_start'] ?? null,
-        'em2_end'   => $clean['em2_end'] ?? null,
-    ];
-
     return $cache[$year] = array_merge(['year' => $year], $dates, $meta);
 }
 
-function em_schedule_validate(string $year, ?string $em1Start, ?string $em1End, ?string $em2Start, ?string $em2End): array
+function em_validate_single_meeting(string $year, int $meetingNum, ?string $start, ?string $end, array $existingSchedule = []): array
+{
+    $errors = [];
+    if (!is_valid_academic_year($year)) {
+        $errors[] = 'Please choose a valid academic year.';
+    }
+    if ($meetingNum < 1 || $meetingNum > EM_MAX_MEETINGS) {
+        $errors[] = 'Meeting number must be between 1 and ' . EM_MAX_MEETINGS . '.';
+    }
+
+    $s = em_parse_date($start);
+    $e = em_parse_date($end);
+    if (!$s) {
+        $errors[] = "EM{$meetingNum} start date is required and must be a valid date (YYYY-MM-DD).";
+    }
+    if (!$e) {
+        $errors[] = "EM{$meetingNum} end date is required and must be a valid date (YYYY-MM-DD).";
+    }
+
+    if ($s && $e) {
+        if ($s > $e) {
+            $errors[] = "EM{$meetingNum} end date cannot be before EM{$meetingNum} start date.";
+        }
+
+        if ($meetingNum > 1) {
+            $prevKey = 'em' . ($meetingNum - 1);
+            $prevEnd = $existingSchedule[$prevKey . '_end'] ?? null;
+            if (!$prevEnd) {
+                $errors[] = "EM" . ($meetingNum - 1) . " must be scheduled before EM{$meetingNum}.";
+            } elseif ($s <= $prevEnd) {
+                $errors[] = "EM{$meetingNum} cannot start before or on EM" . ($meetingNum - 1) . " end date (" . date('d-m-Y', strtotime($prevEnd)) . ") — choose a start date after that.";
+            }
+        }
+
+        $span = em_academic_year_span($year);
+        if ($span) {
+            if ($s < $span['from'] || $s > $span['to']) {
+                $errors[] = "EM{$meetingNum} start date must fall within academic year {$year} (" . date('d-m-Y', strtotime($span['from'])) . " to " . date('d-m-Y', strtotime($span['to'])) . ").";
+            }
+            if ($e < $span['from'] || $e > $span['to']) {
+                $errors[] = "EM{$meetingNum} end date must fall within academic year {$year} (" . date('d-m-Y', strtotime($span['from'])) . " to " . date('d-m-Y', strtotime($span['to'])) . ").";
+            }
+        }
+    }
+
+    return [empty($errors), $errors, ['start' => $s, 'end' => $e]];
+}
+
+function em_schedule_validate(string $year, ?string $em1Start, ?string $em1End, ?string $em2Start = null, ?string $em2End = null): array
 {
     $errors = [];
 
@@ -182,73 +271,208 @@ function em_schedule_validate(string $year, ?string $em1Start, ?string $em1End, 
     return [empty($errors), $errors, $clean];
 }
 
+function em_schedule_create_next(string $year, string $start, string $end, int $adminId): array
+{
+    $year = trim($year);
+    $existing = em_schedule_for_year($year) ?: [];
+
+    // Find the next meeting number
+    $nextNum = 1;
+    for ($i = 1; $i <= EM_MAX_MEETINGS; $i++) {
+        if (!empty($existing['em' . $i . '_start']) && !empty($existing['em' . $i . '_end'])) {
+            $nextNum = $i + 1;
+        } else {
+            break;
+        }
+    }
+
+    if ($nextNum > EM_MAX_MEETINGS) {
+        return [false, 'Maximum of ' . EM_MAX_MEETINGS . ' Executive Meetings per academic year has already been reached.'];
+    }
+
+    if ($nextNum > 1) {
+        $prevNum = $nextNum - 1;
+        $prevCompleted = !empty($existing['em' . $prevNum . '_completed']);
+        if (!$prevCompleted) {
+            return [false, "Executive Meeting {$prevNum} (EM{$prevNum}) is not yet completed. It must be completed and frozen before EM{$nextNum} can be created."];
+        }
+    }
+
+    [$ok, $errors, $clean] = em_validate_single_meeting($year, $nextNum, $start, $end, $existing);
+    if (!$ok) {
+        return [false, implode(' ', $errors)];
+    }
+
+    // Retain existing meetings
+    $dataToStore = [];
+    for ($i = 1; $i < $nextNum; $i++) {
+        $k = 'em' . $i;
+        if (!empty($existing[$k . '_start'])) {
+            $dataToStore[$k . '_start'] = $existing[$k . '_start'];
+            $dataToStore[$k . '_end']   = $existing[$k . '_end'];
+            $dataToStore[$k . '_completed'] = !empty($existing[$k . '_completed']);
+            if (!empty($existing[$k . '_completed_at'])) {
+                $dataToStore[$k . '_completed_at'] = $existing[$k . '_completed_at'];
+            }
+            if (!empty($existing[$k . '_completed_by'])) {
+                $dataToStore[$k . '_completed_by'] = $existing[$k . '_completed_by'];
+            }
+        }
+    }
+
+    // Add new meeting
+    $newKey = 'em' . $nextNum;
+    $dataToStore[$newKey . '_start'] = $clean['start'];
+    $dataToStore[$newKey . '_end']   = $clean['end'];
+    $dataToStore[$newKey . '_completed'] = false;
+
+    setting_set(em_schedule_setting_key($year), json_encode($dataToStore), $adminId);
+
+    $cache = &em_schedule_cache();
+    unset($cache[$year]);
+    if (function_exists('setting_clear_cache')) {
+        setting_clear_cache(em_schedule_setting_key($year));
+    }
+
+    return [true, "Executive Meeting {$nextNum} (EM{$nextNum}) scheduled successfully for {$year}."];
+}
+
+function em_schedule_update(string $year, int $meetingNum, string $start, string $end, int $adminId): array
+{
+    $year = trim($year);
+    $existing = em_schedule_for_year($year);
+    if (!$existing || empty($existing['em' . $meetingNum . '_start'])) {
+        return [false, "Executive Meeting {$meetingNum} (EM{$meetingNum}) is not scheduled yet."];
+    }
+
+    $isCompleted = !empty($existing['em' . $meetingNum . '_completed']);
+    if ($isCompleted) {
+        return [false, "Executive Meeting {$meetingNum} (EM{$meetingNum}) is completed and frozen. It cannot be edited."];
+    }
+
+    [$ok, $errors, $clean] = em_validate_single_meeting($year, $meetingNum, $start, $end, $existing);
+    if (!$ok) {
+        return [false, implode(' ', $errors)];
+    }
+
+    $nextNum = $meetingNum + 1;
+    if (!empty($existing['em' . $nextNum . '_start']) && $clean['end'] >= $existing['em' . $nextNum . '_start']) {
+        return [false, "EM{$meetingNum} end date cannot be on or after EM{$nextNum} start date (" . date('d-m-Y', strtotime($existing['em' . $nextNum . '_start'])) . ")."];
+    }
+
+    $dataToStore = [];
+    for ($i = 1; $i <= EM_MAX_MEETINGS; $i++) {
+        $k = 'em' . $i;
+        if (!empty($existing[$k . '_start'])) {
+            if ($i === $meetingNum) {
+                $dataToStore[$k . '_start'] = $clean['start'];
+                $dataToStore[$k . '_end']   = $clean['end'];
+                $dataToStore[$k . '_completed'] = false;
+            } else {
+                $dataToStore[$k . '_start'] = $existing[$k . '_start'];
+                $dataToStore[$k . '_end']   = $existing[$k . '_end'];
+                $dataToStore[$k . '_completed'] = !empty($existing[$k . '_completed']);
+                if (!empty($existing[$k . '_completed_at'])) {
+                    $dataToStore[$k . '_completed_at'] = $existing[$k . '_completed_at'];
+                }
+                if (!empty($existing[$k . '_completed_by'])) {
+                    $dataToStore[$k . '_completed_by'] = $existing[$k . '_completed_by'];
+                }
+            }
+        }
+    }
+
+    setting_set(em_schedule_setting_key($year), json_encode($dataToStore), $adminId);
+
+    $cache = &em_schedule_cache();
+    unset($cache[$year]);
+    if (function_exists('setting_clear_cache')) {
+        setting_clear_cache(em_schedule_setting_key($year));
+    }
+
+    return [true, "Executive Meeting {$meetingNum} (EM{$meetingNum}) schedule updated."];
+}
+
+function em_schedule_complete(string $year, int $meetingNum, int $adminId): array
+{
+    $year = trim($year);
+    $existing = em_schedule_for_year($year);
+    if (!$existing || empty($existing['em' . $meetingNum . '_start'])) {
+        return [false, "Executive Meeting {$meetingNum} (EM{$meetingNum}) is not scheduled yet."];
+    }
+
+    if (!empty($existing['em' . $meetingNum . '_completed'])) {
+        return [false, "Executive Meeting {$meetingNum} (EM{$meetingNum}) is already marked as completed and frozen."];
+    }
+
+    $tNow = em_now();
+    $today = $tNow->format('Y-m-d');
+    $start = $existing['em' . $meetingNum . '_start'];
+    $end   = $existing['em' . $meetingNum . '_end'];
+
+    if ($today < $start) {
+        return [false, "Executive Meeting {$meetingNum} cannot be completed before its start date (" . date('d-m-Y', strtotime($start)) . ")."];
+    }
+
+    // If completed before the scheduled end date, set effective end to today so the next EM can start immediately
+    $effectiveEnd = ($today < $end) ? $today : $end;
+
+    $dataToStore = [];
+    for ($i = 1; $i <= EM_MAX_MEETINGS; $i++) {
+        $k = 'em' . $i;
+        if (!empty($existing[$k . '_start'])) {
+            if ($i === $meetingNum) {
+                $dataToStore[$k . '_start'] = $start;
+                $dataToStore[$k . '_end']   = $effectiveEnd;
+                $dataToStore[$k . '_completed'] = true;
+                $dataToStore[$k . '_completed_at'] = $tNow->format('Y-m-d H:i:s');
+                $dataToStore[$k . '_completed_by'] = $adminId;
+            } else {
+                $dataToStore[$k . '_start'] = $existing[$k . '_start'];
+                $dataToStore[$k . '_end']   = $existing[$k . '_end'];
+                $dataToStore[$k . '_completed'] = !empty($existing[$k . '_completed']);
+                if (!empty($existing[$k . '_completed_at'])) {
+                    $dataToStore[$k . '_completed_at'] = $existing[$k . '_completed_at'];
+                }
+                if (!empty($existing[$k . '_completed_by'])) {
+                    $dataToStore[$k . '_completed_by'] = $existing[$k . '_completed_by'];
+                }
+            }
+        }
+    }
+
+    setting_set(em_schedule_setting_key($year), json_encode($dataToStore), $adminId);
+
+    $cache = &em_schedule_cache();
+    unset($cache[$year]);
+    if (function_exists('setting_clear_cache')) {
+        setting_clear_cache(em_schedule_setting_key($year));
+    }
+
+    $nextMsg = ($meetingNum < EM_MAX_MEETINGS)
+        ? " EM" . ($meetingNum + 1) . " can now be created."
+        : " All " . EM_MAX_MEETINGS . " Executive Meetings for {$year} are completed.";
+
+    return [true, "Executive Meeting {$meetingNum} (EM{$meetingNum}) marked as completed and frozen.{$nextMsg}"];
+}
+
 function em_schedule_save(string $year, ?string $em1Start, ?string $em1End, ?string $em2Start, ?string $em2End, int $adminId, ?string $targetMeeting = null): array
 {
     $year = trim($year);
     $existing = em_schedule_for_year($year);
 
     if ($targetMeeting === 'em1') {
-        if (trim((string) $em1Start) === '') {
-            return [false, 'EM1 start date is required.'];
+        if (!empty($existing['em1_start'])) {
+            return em_schedule_update($year, 1, (string) $em1Start, (string) $em1End, $adminId);
         }
-        if (trim((string) $em1End) === '') {
-            return [false, 'EM1 end date is required.'];
-        }
-        [$inputOk, $inputErrors, $inputClean] = em_schedule_validate($year, $em1Start, $em1End, '', '');
-        if (!$inputOk) {
-            return [false, implode(' ', $inputErrors)];
-        }
-
-        $merged = [
-            'em1_start' => $inputClean['em1_start'],
-            'em1_end'   => $inputClean['em1_end'],
-            'em2_start' => $existing['em2_start'] ?? null,
-            'em2_end'   => $existing['em2_end'] ?? null,
-        ];
-
-        if (!empty($merged['em2_start']) && $merged['em2_start'] <= $merged['em1_end']) {
-            return [false, 'EM1 end date cannot be on or after EM2 start date (' . date('d-m-Y', strtotime($merged['em2_start'])) . ').'];
-        }
-
-        $toStore = array_filter($merged, fn($v) => $v !== null && $v !== '');
-        setting_set(em_schedule_setting_key($year), json_encode($toStore), $adminId);
-
-        $cache = &em_schedule_cache();
-        unset($cache[$year]);
-
-        return [true, "Executive Meeting 1 (EM1) schedule saved for {$year}."];
+        return em_schedule_create_next($year, (string) $em1Start, (string) $em1End, $adminId);
     }
 
     if ($targetMeeting === 'em2') {
-        if (trim((string) $em2Start) === '') {
-            return [false, 'EM2 start date is required.'];
+        if (!empty($existing['em2_start'])) {
+            return em_schedule_update($year, 2, (string) $em2Start, (string) $em2End, $adminId);
         }
-        if (trim((string) $em2End) === '') {
-            return [false, 'EM2 end date is required.'];
-        }
-        [$inputOk, $inputErrors, $inputClean] = em_schedule_validate($year, '', '', $em2Start, $em2End);
-        if (!$inputOk) {
-            return [false, implode(' ', $inputErrors)];
-        }
-
-        $merged = [
-            'em1_start' => $existing['em1_start'] ?? null,
-            'em1_end'   => $existing['em1_end'] ?? null,
-            'em2_start' => $inputClean['em2_start'],
-            'em2_end'   => $inputClean['em2_end'],
-        ];
-
-        if (!empty($merged['em1_end']) && $merged['em2_start'] <= $merged['em1_end']) {
-            return [false, 'EM2 cannot start before EM1 ends — choose an EM2 start date after ' . date('d-m-Y', strtotime($merged['em1_end'])) . '.'];
-        }
-
-        $toStore = array_filter($merged, fn($v) => $v !== null && $v !== '');
-        setting_set(em_schedule_setting_key($year), json_encode($toStore), $adminId);
-
-        $cache = &em_schedule_cache();
-        unset($cache[$year]);
-
-        return [true, "Executive Meeting 2 (EM2) schedule saved for {$year}."];
+        return em_schedule_create_next($year, (string) $em2Start, (string) $em2End, $adminId);
     }
 
     [$inputOk, $inputErrors, $inputClean] = em_schedule_validate($year, $em1Start, $em1End, $em2Start, $em2End);
@@ -256,20 +480,23 @@ function em_schedule_save(string $year, ?string $em1Start, ?string $em1End, ?str
         return [false, implode(' ', $inputErrors)];
     }
 
-    $mergedEm1Start = array_key_exists('em1_start', $inputClean) ? $inputClean['em1_start'] : ($existing['em1_start'] ?? null);
-    $mergedEm1End   = array_key_exists('em1_end', $inputClean)   ? $inputClean['em1_end']   : ($existing['em1_end'] ?? null);
-    $mergedEm2Start = array_key_exists('em2_start', $inputClean) ? $inputClean['em2_start'] : ($existing['em2_start'] ?? null);
-    $mergedEm2End   = array_key_exists('em2_end', $inputClean)   ? $inputClean['em2_end']   : ($existing['em2_end'] ?? null);
-
-    [$ok, $errors, $clean] = em_schedule_validate($year, $mergedEm1Start, $mergedEm1End, $mergedEm2Start, $mergedEm2End);
-    if (!$ok) {
-        return [false, implode(' ', $errors)];
+    $dataToStore = $existing ?: [];
+    if (!empty($inputClean['em1_start'])) {
+        $dataToStore['em1_start'] = $inputClean['em1_start'];
+        $dataToStore['em1_end']   = $inputClean['em1_end'];
+    }
+    if (!empty($inputClean['em2_start'])) {
+        $dataToStore['em2_start'] = $inputClean['em2_start'];
+        $dataToStore['em2_end']   = $inputClean['em2_end'];
     }
 
-    setting_set(em_schedule_setting_key($year), json_encode($clean), $adminId);
+    setting_set(em_schedule_setting_key($year), json_encode($dataToStore), $adminId);
 
     $cache = &em_schedule_cache();
     unset($cache[$year]);
+    if (function_exists('setting_clear_cache')) {
+        setting_clear_cache(em_schedule_setting_key($year));
+    }
 
     return [true, "Executive Meeting schedule saved for {$year}."];
 }
@@ -310,121 +537,129 @@ function em_status(?string $year = null, ?DateTimeInterface $now = null): array
         'em2_active'   => false,
         'em2_upcoming' => false,
         'label'        => 'EM · NOT SET',
-        'detail'       => EM_NOT_CONFIGURED_MESSAGE,
+        'detail'       => 'Executive Meeting schedule is not configured for Academic Year ' . $year . '.',
+        'meetings'     => [],
         'em1'          => ['configured' => false, 'label' => 'EM1 · NOT SET', 'state' => 'NOT_SET', 'pill' => 'term', 'detail' => 'EM1 is unscheduled.'],
         'em2'          => ['configured' => false, 'label' => 'EM2 · NOT SET', 'state' => 'NOT_SET', 'pill' => 'term', 'detail' => 'EM2 is unscheduled.'],
     ];
-    if (!$schedule || (empty($schedule['em1_start']) && empty($schedule['em2_start']))) {
+    if (!$schedule) {
         return $base;
     }
 
-    $t      = em_now($now)->format('Y-m-d H:i:s');
-    $hasEm1 = !empty($schedule['em1_start']) && !empty($schedule['em1_end']);
-    $hasEm2 = !empty($schedule['em2_start']) && !empty($schedule['em2_end']);
-    $em1    = $hasEm1 ? em_window_bounds($schedule, 'em1') : null;
-    $em2    = $hasEm2 ? em_window_bounds($schedule, 'em2') : null;
-    $fmt    = fn(string $d): string => date('d M Y', strtotime($d));
+    $t   = em_now($now)->format('Y-m-d H:i:s');
+    $fmt = fn(string $d): string => date('d M Y', strtotime($d));
 
-    $s = array_merge($base, ['configured' => true]);
+    $meetings = [];
+    $hasAny = false;
+    for ($i = 1; $i <= EM_MAX_MEETINGS; $i++) {
+        $key = 'em' . $i;
+        if (!empty($schedule[$key . '_start']) && !empty($schedule[$key . '_end'])) {
+            $hasAny = true;
+            $bounds = em_window_bounds($schedule, $key);
+            $isCompleted = !empty($schedule[$key . '_completed']) || ($t > $bounds['to']);
 
-    if ($hasEm1) {
-        if ($t < $em1['from']) {
-            $s['em1'] = ['configured' => true, 'label' => 'EM1 · UPCOMING', 'state' => 'UPCOMING', 'pill' => 'newer', 'pill_text' => 'Upcoming', 'detail' => 'EM1 opens on ' . $fmt($schedule['em1_start']) . '.'];
-        } elseif ($t <= $em1['to']) {
-            $s['em1'] = ['configured' => true, 'label' => 'EM1 · ACTIVE', 'state' => 'ACTIVE', 'pill' => 'active', 'pill_text' => 'Active', 'detail' => 'EM1 is in session until ' . $fmt($schedule['em1_end']) . '.'];
-        } else {
-            $s['em1'] = ['configured' => true, 'label' => 'EM1 · CLOSED', 'state' => 'CLOSED', 'pill' => 'locked', 'pill_text' => 'Closed', 'detail' => 'EM1 closed on ' . $fmt($schedule['em1_end']) . ' (locked).'];
+            if ($isCompleted) {
+                $mState    = 'CLOSED';
+                $pill      = 'locked';
+                $pillText  = 'Completed / Frozen';
+                $label     = strtoupper($key) . ' · CLOSED';
+                $detail    = strtoupper($key) . ' closed on ' . $fmt($schedule[$key . '_end']) . ' (frozen).';
+            } elseif ($t < $bounds['from']) {
+                $mState    = 'UPCOMING';
+                $pill      = 'newer';
+                $pillText  = 'Upcoming';
+                $label     = strtoupper($key) . ' · UPCOMING';
+                $detail    = strtoupper($key) . ' opens on ' . $fmt($schedule[$key . '_start']) . '.';
+            } else {
+                $mState    = 'ACTIVE';
+                $pill      = 'active';
+                $pillText  = 'Active';
+                $label     = strtoupper($key) . ' · ACTIVE';
+                $detail    = strtoupper($key) . ' is in session until ' . $fmt($schedule[$key . '_end']) . '.';
+            }
+
+            $meetings[$i] = [
+                'number'     => $i,
+                'key'        => $key,
+                'name'       => EM_MEETINGS[$key] ?? ('EM' . $i),
+                'configured' => true,
+                'start'      => $schedule[$key . '_start'],
+                'end'        => $schedule[$key . '_end'],
+                'completed'  => $isCompleted,
+                'state'      => $mState,
+                'pill'       => $pill,
+                'pill_text'  => $pillText,
+                'label'      => $label,
+                'detail'     => $detail,
+            ];
         }
     }
 
-    if ($hasEm2) {
-        if ($t < $em2['from']) {
-            $s['em2'] = ['configured' => true, 'label' => 'EM2 · UPCOMING', 'state' => 'UPCOMING', 'pill' => 'newer', 'pill_text' => 'Upcoming', 'detail' => 'EM2 opens on ' . $fmt($schedule['em2_start']) . '.'];
-        } elseif ($t <= $em2['to']) {
-            $s['em2'] = ['configured' => true, 'label' => 'EM2 · ACTIVE', 'state' => 'ACTIVE', 'pill' => 'active', 'pill_text' => 'Active', 'detail' => 'EM2 is in session until ' . $fmt($schedule['em2_end']) . '.'];
-        } else {
-            $s['em2'] = ['configured' => true, 'label' => 'EM2 · CLOSED', 'state' => 'CLOSED', 'pill' => 'locked', 'pill_text' => 'Closed', 'detail' => 'EM2 ended on ' . $fmt($schedule['em2_end']) . ' (closed).'];
+    if (!$hasAny) {
+        return $base;
+    }
+
+    $s = array_merge($base, [
+        'configured' => true,
+        'meetings'   => $meetings,
+    ]);
+
+    // Backward-compatibility em1 and em2
+    if (isset($meetings[1])) {
+        $s['em1'] = $meetings[1];
+        $s['em1_locked'] = ($meetings[1]['state'] === 'CLOSED');
+    }
+    if (isset($meetings[2])) {
+        $s['em2'] = $meetings[2];
+        $s['em2_active'] = ($meetings[2]['state'] === 'ACTIVE');
+        $s['em2_upcoming'] = ($meetings[2]['state'] === 'UPCOMING');
+    }
+
+    // Determine current active meeting and overall status
+    $activeNum = null;
+    $firstUpcomingNum = null;
+    $lastClosedNum = null;
+
+    foreach ($meetings as $num => $m) {
+        if ($m['state'] === 'ACTIVE' && $activeNum === null) {
+            $activeNum = $num;
+        } elseif ($m['state'] === 'UPCOMING' && $firstUpcomingNum === null) {
+            $firstUpcomingNum = $num;
+        } elseif ($m['state'] === 'CLOSED') {
+            $lastClosedNum = $num;
         }
     }
 
-    if ($hasEm1 && $hasEm2) {
-        if ($t < $em1['from']) {
-            $s['state']  = EM_STATE_BEFORE_EM1;
-            $s['label']  = 'EM1 · UPCOMING';
-            $s['detail'] = 'EM1 opens on ' . $fmt($schedule['em1_start']) . '.';
-        } elseif ($t <= $em1['to']) {
-            $s['state']   = EM_STATE_EM1_ACTIVE;
-            $s['current'] = 'em1';
-            $s['label']   = 'EM1 · ACTIVE';
-            $s['detail']  = 'EM1 is in session until ' . $fmt($schedule['em1_end']) . '.';
-        } elseif ($t < $em2['from']) {
-            $s['state']        = EM_STATE_BETWEEN;
-            $s['em1_locked']   = true;
-            $s['em2_upcoming'] = true;
-            $s['label']        = 'EM1 · CLOSED';
-            $s['detail']       = 'EM1 closed on ' . $fmt($schedule['em1_end']) . ' and is read-only. EM2 opens on '
-                               . $fmt($schedule['em2_start']) . '.';
-        } elseif ($t <= $em2['to']) {
-            $s['state']      = EM_STATE_EM2_ACTIVE;
-            $s['current']    = 'em2';
-            $s['em1_locked'] = true;
-            $s['em2_active'] = true;
-            $s['label']      = 'EM2 · ACTIVE';
-            $s['detail']     = 'EM2 is in session until ' . $fmt($schedule['em2_end']) . '. EM1 has ended.';
-        } else {
-            $s['state']      = EM_STATE_EM2_ENDED;
-            $s['em1_locked'] = true;
-            $s['label']      = 'EM2 · CLOSED';
-            $s['detail']     = 'EM2 ended on ' . $fmt($schedule['em2_end']) . '. EM1 is locked.';
-        }
-    } elseif ($hasEm1) {
-        if ($t < $em1['from']) {
-            $s['state']  = EM_STATE_BEFORE_EM1;
-            $s['label']  = 'EM1 · UPCOMING';
-            $s['detail'] = 'EM1 opens on ' . $fmt($schedule['em1_start']) . '.';
-        } elseif ($t <= $em1['to']) {
-            $s['state']   = EM_STATE_EM1_ACTIVE;
-            $s['current'] = 'em1';
-            $s['label']   = 'EM1 · ACTIVE';
-            $s['detail']  = 'EM1 is in session until ' . $fmt($schedule['em1_end']) . '.';
-        } else {
-            $s['state']      = EM_STATE_BETWEEN;
-            $s['em1_locked'] = true;
-            $s['label']      = 'EM1 · CLOSED';
-            $s['detail']     = 'EM1 closed on ' . $fmt($schedule['em1_end']) . ' and is read-only.';
-        }
-    } else { // has only EM2
-        if ($t < $em2['from']) {
-            $s['state']        = EM_STATE_BEFORE_EM1;
-            $s['em2_upcoming'] = true;
-            $s['label']        = 'EM2 · UPCOMING';
-            $s['detail']       = 'EM2 opens on ' . $fmt($schedule['em2_start']) . '.';
-        } elseif ($t <= $em2['to']) {
-            $s['state']      = EM_STATE_EM2_ACTIVE;
-            $s['current']    = 'em2';
-            $s['em2_active'] = true;
-            $s['label']      = 'EM2 · ACTIVE';
-            $s['detail']     = 'EM2 is in session until ' . $fmt($schedule['em2_end']) . '.';
-        } else {
-            $s['state']      = EM_STATE_EM2_ENDED;
-            $s['label']      = 'EM2 · CLOSED';
-            $s['detail']     = 'EM2 ended on ' . $fmt($schedule['em2_end']) . '.';
-        }
+    if ($activeNum !== null) {
+        $activeKey = 'em' . $activeNum;
+        $s['current'] = $activeKey;
+        $s['state']   = strtoupper($activeKey) . '_ACTIVE';
+        $s['label']   = strtoupper($activeKey) . ' · ACTIVE';
+        $s['detail']  = $meetings[$activeNum]['detail'];
+    } elseif ($firstUpcomingNum !== null && $lastClosedNum === null) {
+        $s['current'] = null;
+        $s['state']   = EM_STATE_BEFORE_EM1;
+        $s['label']   = 'EM' . $firstUpcomingNum . ' · UPCOMING';
+        $s['detail']  = $meetings[$firstUpcomingNum]['detail'];
+    } elseif ($firstUpcomingNum !== null && $lastClosedNum !== null) {
+        $s['current'] = null;
+        $s['state']   = EM_STATE_BETWEEN;
+        $s['label']   = 'EM' . $lastClosedNum . ' · CLOSED';
+        $s['detail']  = 'EM' . $lastClosedNum . ' has ended and is read-only. EM' . $firstUpcomingNum . ' opens on ' . $fmt($meetings[$firstUpcomingNum]['start']) . '.';
+        $s['switchover_message'] = $s['detail'];
+    } else {
+        $s['current'] = null;
+        $s['state']   = 'ALL_ENDED';
+        $s['label']   = 'EM' . $lastClosedNum . ' · CLOSED';
+        $s['detail']  = 'All scheduled Executive Meetings have ended and are locked.';
+        $s['switchover_message'] = $s['detail'];
     }
 
     $s['em1_active'] = ($s['current'] === 'em1');
     $s['em1_closed'] = $s['em1_locked'];
-    $s['em2_active'] = (bool) $s['em2_active'];
-    $s['em2_closed'] = ($hasEm2 && $t > $em2['to']);
+    $s['em2_active'] = ($s['current'] === 'em2');
+    $s['em2_closed'] = (isset($meetings[2]) && $meetings[2]['state'] === 'CLOSED');
     $s['can_submit'] = ($s['current'] !== null);
-    $s['switchover_message'] = null;
-    if ($s['em1_locked'] && $s['em2_active']) {
-        $s['switchover_message'] = 'Executive Meeting 1 has ended. Executive Meeting 2 is now active.';
-    } elseif ($s['state'] === EM_STATE_BETWEEN && !empty($schedule['em2_start'])) {
-        $s['switchover_message'] = 'Executive Meeting 1 has ended and is read-only. EM2 opens on ' . $fmt($schedule['em2_start']) . '.';
-    } elseif ($s['state'] === EM_STATE_EM2_ENDED) {
-        $s['switchover_message'] = 'Executive Meeting 2 has ended. All Executive Meetings for this academic year are closed.';
-    }
 
     return $s;
 }
@@ -448,6 +683,15 @@ function em_filter_value($raw): string
 {
     $raw = strtolower(trim((string) $raw));
     return isset(EM_MEETINGS[$raw]) ? $raw : 'all';
+}
+
+function em_filter_options(?string $year = null, ?string $selected = null): array
+{
+    $scheduled = em_scheduled_meetings($year);
+    if ($selected && $selected !== 'all' && !isset($scheduled[$selected]) && isset(EM_MEETINGS[$selected])) {
+        $scheduled[$selected] = EM_MEETINGS[$selected];
+    }
+    return $scheduled;
 }
 
 function em_filter_label(string $em, ?string $year = null): string
@@ -554,10 +798,16 @@ function em_meeting_for_datetime(?string $datetime, ?string $year = null): ?stri
 function em_locked_windows(?string $year = null, ?DateTimeInterface $now = null): array
 {
     $status = em_status($year, $now);
-    if (!$status['em1_locked']) {
+    if (!$status['configured'] || empty($status['meetings'])) {
         return [];
     }
-    return [em_window_bounds($status['schedule'], 'em1')];
+    $windows = [];
+    foreach ($status['meetings'] as $num => $m) {
+        if ($m['state'] === 'CLOSED' || !empty($m['completed'])) {
+            $windows[] = em_window_bounds($status['schedule'], $m['key']);
+        }
+    }
+    return $windows;
 }
 
 function em_locked_exclusion_sql(string $role, ?string $year, array &$params, string $column = 'created_at'): string
@@ -606,40 +856,31 @@ function em_submission_block_reason(string $role, ?string $year = null, ?DateTim
 
     $target = $targetMeeting ? strtolower(trim($targetMeeting)) : null;
 
-    if ($target === 'em1') {
-        if ($status['em1_locked']) {
-            return 'Executive Meeting 1 has ended and is no longer editable.';
+    if ($target !== null && isset(EM_MEETINGS[$target])) {
+        $num = (int) substr($target, 2);
+        $m = $status['meetings'][$num] ?? null;
+        if (!$m) {
+            return (EM_MEETINGS[$target] ?? $target) . ' is not scheduled for this academic year.';
         }
-        if ($status['state'] === EM_STATE_BEFORE_EM1) {
-            return 'Executive Meeting 1 has not started yet.';
+        if ($m['state'] === 'CLOSED' || !empty($m['completed'])) {
+            return (EM_MEETINGS[$target] ?? $target) . ' has ended and is no longer editable.';
         }
-        return null;
-    }
-
-    if ($target === 'em2') {
-        if (!$status['em2_active']) {
-            if ($status['state'] === EM_STATE_EM2_ENDED || (!empty($status['schedule']['em2_end']) && em_now($now)->format('Y-m-d H:i:s') > em_window_bounds($status['schedule'], 'em2')['to'])) {
-                return 'Executive Meeting 2 has ended and is no longer editable.';
-            }
-            return 'Executive Meeting 2 has not started yet.';
+        if ($m['state'] === 'UPCOMING') {
+            return (EM_MEETINGS[$target] ?? $target) . ' has not started yet.';
         }
         return null;
     }
 
     if ($status['current'] === null) {
-        if ($status['state'] === EM_STATE_BEFORE_EM1 && !empty($status['schedule']['em1_start'])) {
+        if ($status['state'] === EM_STATE_BEFORE_EM1 && !empty($status['meetings'][1]['start'])) {
             return 'Executive Meeting schedule has not opened yet. Submissions open with EM1 on '
-                . date('d M Y', strtotime($status['schedule']['em1_start'])) . '.';
+                . date('d M Y', strtotime($status['meetings'][1]['start'])) . '.';
         }
         if ($status['state'] === EM_STATE_BETWEEN) {
-            $msg = 'Executive Meeting 1 has ended and is no longer editable.';
-            if (!empty($status['schedule']['em2_start'])) {
-                $msg .= ' New submissions open with EM2 on ' . date('d M Y', strtotime($status['schedule']['em2_start'])) . '.';
-            }
-            return $msg;
+            return $status['detail'] ?? 'The previous Executive Meeting has ended. New submissions will open with the next Executive Meeting.';
         }
-        if ($status['state'] === EM_STATE_EM2_ENDED) {
-            return 'Executive Meeting 2 has ended. Submissions are closed for this academic year.';
+        if ($status['state'] === 'ALL_ENDED') {
+            return 'All Executive Meetings have ended. Submissions are closed for this academic year.';
         }
     }
 

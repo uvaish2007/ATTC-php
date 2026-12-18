@@ -53,6 +53,27 @@ $deptFilter = trim((string)($_GET['department']??''));
 $search = trim((string)($_GET['q']??''));
 $users = users_all($roleFilter?:null, $deptFilter?:null, $search?:null);
 $departments = departments_all();
+$activeDean = user_active_dean();
+$activeHods = user_active_hods();
+$deptMap = [];
+foreach ($departments as $d) {
+    $c = trim((string)($d['code'] ?? ''));
+    $n = trim((string)($d['name'] ?? ''));
+    if ($c !== '') $deptMap[mb_strtolower($c)] = $n;
+    if ($n !== '') $deptMap[mb_strtolower($n)] = $n;
+}
+$activeDeanData = $activeDean ? ['id' => (int)$activeDean['id'], 'name' => (string)$activeDean['name'], 'email' => (string)$activeDean['email']] : null;
+$activeHodsData = array_map(function($h) use ($deptMap) {
+    $rawDept = trim((string)($h['department'] ?? ''));
+    $normDept = $deptMap[mb_strtolower($rawDept)] ?? $rawDept;
+    return [
+        'id' => (int)$h['id'],
+        'name' => (string)$h['name'],
+        'email' => (string)$h['email'],
+        'department' => $rawDept,
+        'norm_dept' => mb_strtolower($normDept)
+    ];
+}, $activeHods);
 $uActive = ($search ? 1 : 0) + ($roleFilter ? 1 : 0) + ($deptFilter ? 1 : 0);
 
 $roleRank  = ['Admin' => 0, 'Principal' => 1, 'Director' => 1, 'Dean' => 2, 'HoD' => 3, 'Coordinator' => 4, 'Faculty' => 5];
@@ -262,9 +283,10 @@ $hadError = (bool) array_filter($flashes, fn($f) => ($f['type'] ?? '') === 'erro
 <?php endif; ?>
 
 <!-- Add dialog -->
-<dialog class="modal" id="addDlg" style="max-width:36rem"><form method="post"><?=csrf_field()?><input type="hidden" name="action" value="create">
+<dialog class="modal" id="addDlg" style="max-width:36rem"><form method="post" id="addForm"><?=csrf_field()?><input type="hidden" name="action" value="create">
   <div class="modal-head"><div><h3>Add User</h3><div class="msub" id="add-sub"></div></div></div>
   <div class="modal-body" style="display:grid;grid-template-columns:1fr 1fr;gap:0 16px">
+    <div id="add-role-warn" style="display:none; grid-column:1/-1; padding:10px 12px; border-radius:6px; background:#FEF2F2; color:#B91C1C; border:1px solid #FECACA; font-size:12.5px; margin-bottom:12px; line-height:1.4;"></div>
     <div class="field"><label>Name <span class="req">*</span></label><input class="input" name="name" required></div>
     <div class="field"><label>Email <span class="req">*</span></label><input class="input" type="email" name="email" required></div>
     <div class="field"><label>Password <span class="req">*</span></label><input class="input" type="password" name="password" required></div>
@@ -272,13 +294,14 @@ $hadError = (bool) array_filter($flashes, fn($f) => ($f['type'] ?? '') === 'erro
     <div class="field"><label>Role <span class="req">*</span></label><select class="select" name="role" id="add-role"><?php foreach($allRoles as $r):?><option><?=e($r)?></option><?php endforeach;?></select></div>
     <div class="field"><label>Department</label><select class="select" name="department" id="add-dept"><option value="">None</option><?php foreach($departments as $d):?><option value="<?=e($d['name'])?>"><?=e($d['name'])?></option><?php endforeach;?></select></div>
   </div>
-  <div class="modal-foot"><button type="button" class="btn btn-outline btn-sm" onclick="this.closest('dialog').close()">Cancel</button><button type="submit" class="btn btn-primary btn-sm">Add User</button></div>
+  <div class="modal-foot"><button type="button" class="btn btn-outline btn-sm" onclick="this.closest('dialog').close()">Cancel</button><button type="submit" id="add-submit-btn" class="btn btn-primary btn-sm">Add User</button></div>
 </form></dialog>
 
 <!-- Edit dialog -->
-<dialog class="modal" id="editDlg" style="max-width:36rem"><form method="post"><?=csrf_field()?><input type="hidden" name="action" value="update"><input type="hidden" name="id" id="edit-id">
+<dialog class="modal" id="editDlg" style="max-width:36rem"><form method="post" id="editForm"><?=csrf_field()?><input type="hidden" name="action" value="update"><input type="hidden" name="id" id="edit-id">
   <div class="modal-head"><div><h3>Edit User</h3></div></div>
   <div class="modal-body" style="display:grid;grid-template-columns:1fr 1fr;gap:0 16px">
+    <div id="edit-role-warn" style="display:none; grid-column:1/-1; padding:10px 12px; border-radius:6px; background:#FEF2F2; color:#B91C1C; border:1px solid #FECACA; font-size:12.5px; margin-bottom:12px; line-height:1.4;"></div>
     <div class="field"><label>Name</label><input class="input" name="name" id="edit-name" required></div>
     <div class="field"><label>Email</label><input class="input" type="email" name="email" id="edit-email" required></div>
     <div class="field"><label>Phone</label><input class="input" name="phone" id="edit-phone"></div>
@@ -286,7 +309,7 @@ $hadError = (bool) array_filter($flashes, fn($f) => ($f['type'] ?? '') === 'erro
     <div class="field"><label>Department</label><select class="select" name="department" id="edit-dept"><option value="">None</option><?php foreach($departments as $d):?><option value="<?=e($d['name'])?>"><?=e($d['name'])?></option><?php endforeach;?></select></div>
     <div class="field"><label>Status</label><select class="select" name="status" id="edit-status"><option value="1">Active</option><option value="0">Inactive</option></select></div>
   </div>
-  <div class="modal-foot"><button type="button" class="btn btn-outline btn-sm" onclick="this.closest('dialog').close()">Cancel</button><button type="submit" class="btn btn-primary btn-sm">Save</button></div>
+  <div class="modal-foot"><button type="button" class="btn btn-outline btn-sm" onclick="this.closest('dialog').close()">Cancel</button><button type="submit" id="edit-submit-btn" class="btn btn-primary btn-sm">Save</button></div>
 </form></dialog>
 
 <!-- Reset Password dialog -->
@@ -304,6 +327,105 @@ $hadError = (bool) array_filter($flashes, fn($f) => ($f['type'] ?? '') === 'erro
 </form></dialog>
 
 <script>
+var activeDean = <?= json_encode($activeDeanData) ?>;
+var activeHods = <?= json_encode($activeHodsData) ?>;
+var deptMap = <?= json_encode($deptMap) ?>;
+
+function normalizeDept(d) {
+  if (!d) return '';
+  var lower = d.trim().toLowerCase();
+  return deptMap[lower] ? deptMap[lower].toLowerCase() : lower;
+}
+
+function checkRoleConflict(role, dept, status, excludeId) {
+  if (parseInt(status, 10) === 0) {
+    return { ok: true, msg: '' };
+  }
+  if (role === 'Dean') {
+    if (activeDean && (!excludeId || parseInt(excludeId, 10) !== parseInt(activeDean.id, 10))) {
+      return {
+        ok: false,
+        msg: 'An active Dean is already assigned to this institution. Deactivate or reassign the existing Dean before assigning another user.'
+      };
+    }
+  }
+  if (role === 'HoD') {
+    var norm = normalizeDept(dept);
+    if (!norm) {
+      return { ok: false, msg: 'Department is required for Head of Department.' };
+    }
+    for (var i = 0; i < activeHods.length; i++) {
+      var h = activeHods[i];
+      if (excludeId && parseInt(excludeId, 10) === parseInt(h.id, 10)) {
+        continue;
+      }
+      if (h.norm_dept === norm) {
+        return {
+          ok: false,
+          msg: 'This department already has an active HoD. Deactivate or reassign the existing HoD before assigning another user.'
+        };
+      }
+    }
+  }
+  return { ok: true, msg: '' };
+}
+
+function validateAddRole() {
+  var role = document.getElementById('add-role').value;
+  var dept = document.getElementById('add-dept').value;
+  var warn = document.getElementById('add-role-warn');
+  var btn = document.getElementById('add-submit-btn');
+  var res = checkRoleConflict(role, dept, 1, null);
+  if (!res.ok) {
+    warn.textContent = res.msg;
+    warn.style.display = 'block';
+    if (btn) btn.disabled = true;
+  } else {
+    warn.textContent = '';
+    warn.style.display = 'none';
+    if (btn) btn.disabled = false;
+  }
+}
+
+function validateEditRole() {
+  var id = document.getElementById('edit-id').value;
+  var role = document.getElementById('edit-role').value;
+  var dept = document.getElementById('edit-dept').value;
+  var status = document.getElementById('edit-status').value;
+  var warn = document.getElementById('edit-role-warn');
+  var btn = document.getElementById('edit-submit-btn');
+  var res = checkRoleConflict(role, dept, status, id);
+  if (!res.ok) {
+    warn.textContent = res.msg;
+    warn.style.display = 'block';
+    if (btn) btn.disabled = true;
+  } else {
+    warn.textContent = '';
+    warn.style.display = 'none';
+    if (btn) btn.disabled = false;
+  }
+}
+
+document.getElementById('add-role').addEventListener('change', validateAddRole);
+document.getElementById('add-dept').addEventListener('change', validateAddRole);
+
+document.getElementById('edit-role').addEventListener('change', validateEditRole);
+document.getElementById('edit-dept').addEventListener('change', validateEditRole);
+document.getElementById('edit-status').addEventListener('change', validateEditRole);
+
+document.getElementById('addForm').addEventListener('submit', function(e) {
+  validateAddRole();
+  if (document.getElementById('add-submit-btn').disabled) {
+    e.preventDefault();
+  }
+});
+document.getElementById('editForm').addEventListener('submit', function(e) {
+  validateEditRole();
+  if (document.getElementById('edit-submit-btn').disabled) {
+    e.preventDefault();
+  }
+});
+
 function editUser(id,d){
   document.getElementById('edit-id').value=id;
   document.getElementById('edit-name').value=d.name;
@@ -314,6 +436,7 @@ function editUser(id,d){
   document.getElementById('edit-role').value=(d.role==='Director'?'Principal':d.role);
   document.getElementById('edit-dept').value=d.department||'';
   document.getElementById('edit-status').value=d.status;
+  validateEditRole();
   document.getElementById('editDlg').showModal();
 }
 function resetPw(id,n){document.getElementById('pw-id').value=id;document.getElementById('pw-name').textContent=n;document.getElementById('pwDlg').showModal();}
@@ -324,6 +447,7 @@ function openAdd(dept){
   document.getElementById('add-dept').value=dept||'';
   if(dept){ document.getElementById('add-role').value='Faculty'; }
   document.getElementById('add-sub').textContent=dept?('Into '+dept):'';
+  validateAddRole();
   dlg.showModal();
 }
 

@@ -90,9 +90,12 @@ $yearKind  = fn(string $y): string => $y === $activeYear ? 'active'
 $kindLabel = ['active' => 'Active', 'newer' => 'Not yet active', 'past' => 'Past'];
 $selectedKind = $yearKind($selectedYear);
 
-$idx       = array_search($selectedYear, $allYears, true);
-$newerYear = $allYears[$idx - 1] ?? null;
-$olderYear = $allYears[$idx + 1] ?? null;
+$startYear = (int) substr($selectedYear, 0, 4);
+$prevYear  = sprintf('%d-%02d', $startYear - 1, $startYear % 100);
+$nextYear  = sprintf('%d-%02d', $startYear + 1, ($startYear + 2) % 100);
+
+$olderYear = in_array($prevYear, $allYears, true) ? $prevYear : null;
+$newerYear = in_array($nextYear, $allYears, true) ? $nextYear : null;
 
 $selectedCategoryData = [];
 foreach (record_types() as $k => $t) {
@@ -481,48 +484,37 @@ require __DIR__ . '/inc/header.php';
         </div>
       <?php endif; ?>
 
-      <form method="post" class="em-sched-form" action="<?= e(url('academic-years.php')) ?>">
-        <?= csrf_field() ?>
-        <input type="hidden" name="action" value="save_em_schedule">
-        <input type="hidden" name="academic_year" value="<?= e($selectedYear) ?>">
-
-        <?php foreach (EM_MEETINGS as $emKey => $emName): ?>
-          <fieldset class="em-sched-group">
-            <legend>
-              <?= e($emName) ?>
-              <?php if ($selectedEmStatus['current'] === $emKey): ?>
-                <span class="ay-pill active"><span class="dot"></span> In session</span>
-              <?php elseif ($emKey === 'em1' && $selectedEmStatus['em1_locked']): ?>
-                <span class="ay-pill locked"><?= icon('lock', 11) ?> Locked</span>
-              <?php elseif ($emKey === 'em2' && $selectedEmStatus['em2_upcoming']): ?>
-                <span class="ay-pill newer">Upcoming</span>
-              <?php endif; ?>
-            </legend>
-            <div class="field">
-              <label for="<?= $emKey ?>_start">Start date <span class="req">*</span></label>
-              <input type="date" class="input" id="<?= $emKey ?>_start" name="<?= $emKey ?>_start" required
-                     value="<?= e($emValue($emKey . '_start')) ?>"
-                     <?php if ($selectedEmSpan): ?>min="<?= e($selectedEmSpan['from']) ?>" max="<?= e($selectedEmSpan['to']) ?>"<?php endif; ?>>
-            </div>
-            <div class="field">
-              <label for="<?= $emKey ?>_end">End date <span class="req">*</span></label>
-              <input type="date" class="input" id="<?= $emKey ?>_end" name="<?= $emKey ?>_end" required
-                     value="<?= e($emValue($emKey . '_end')) ?>"
-                     <?php if ($selectedEmSpan): ?>min="<?= e($selectedEmSpan['from']) ?>" max="<?= e($selectedEmSpan['to']) ?>"<?php endif; ?>>
-            </div>
-          </fieldset>
-        <?php endforeach; ?>
-
-        <div class="em-sched-go">
-          <button type="submit" class="btn btn-primary"><?= icon('save', 15) ?> Save Schedule</button>
+      <?php $schedMeetings = em_scheduled_meetings($selectedYear); ?>
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:16px;">
+        <div style="font-size:13px; color:var(--ink-muted);">
+          Executive Meetings are created sequentially (up to 24 per year) in the EM Schedule Manager. Completed meetings are frozen and locked from editing.
         </div>
-      </form>
-      <p class="ay-form-note">
-        Each meeting runs from the start of its start date to the end of its end date.
-        EM2 must start after EM1 ends, and every date must fall within <?= e($selectedYear) ?>
-        <?php if ($selectedEmSpan): ?>(<?= e($fmtDate($selectedEmSpan['from'])) ?> – <?= e($fmtDate($selectedEmSpan['to'])) ?>)<?php endif; ?>.
-        Records submitted during EM1 become read-only for every role except Admin once EM1 locks; they stay available for viewing and reports.
-      </p>
+        <a href="<?= e(url('em-schedule.php')) ?>" class="btn btn-primary btn-sm" style="font-weight:600;">
+          <?= icon('calendar', 14) ?> Open EM Schedule Manager &rarr;
+        </a>
+      </div>
+
+      <?php if (!empty($schedMeetings)): ?>
+        <div class="em-dash-meetings" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:12px; margin-bottom:16px;">
+          <?php foreach ($schedMeetings as $emKey => $emName): ?>
+            <?php
+              $num = (int) substr($emKey, 2);
+              $m = $selectedEmStatus['meetings'][$num] ?? null;
+              $pillClass = $m['pill'] ?? 'newer';
+              $pillText  = $m['pill_text'] ?? 'Scheduled';
+            ?>
+            <div style="padding:12px 16px; border:1px solid var(--hairline); border-radius:var(--r-md); background:var(--surface);">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+                <strong><?= e($emName) ?></strong>
+                <span class="ay-pill <?= $pillClass ?>" style="font-size:11px; padding:2px 8px;"><?= e($pillText) ?></span>
+              </div>
+              <div style="font-size:12px; color:var(--ink-muted);">
+                <?= e($fmtDate($selectedEmSchedule[$emKey . '_start'] ?? null)) ?> – <?= e($fmtDate($selectedEmSchedule[$emKey . '_end'] ?? null)) ?>
+              </div>
+            </div>
+          <?php endforeach; ?>
+        </div>
+      <?php endif; ?>
     </div>
   </section>
 
