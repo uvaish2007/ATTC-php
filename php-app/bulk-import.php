@@ -30,6 +30,8 @@ $validModules = [
     BulkImport::MODULE_SOCIETY_STUDENT,
     BulkImport::MODULE_STUDENT_CERTIFICATION,
     BulkImport::MODULE_SPOKEN_TUTORIAL,
+    BulkImport::MODULE_GRADUATION_INDEX,
+    BulkImport::MODULE_FOREIGN_LANGUAGE,
 ];
 if (!in_array($module, $validModules, true)) {
     $module = BulkImport::MODULE_INTERNSHIP;
@@ -53,6 +55,13 @@ function get_bulk_redirect_url(string $mod, ?string $previewBatch = null): strin
     }
     if ($mod === BulkImport::MODULE_SPOKEN_TUTORIAL) {
         $url = '/upload.php?section=spoken_tutorials&type=inst_spoken_tutorials&mode=bulk';
+        if ($previewBatch) {
+            $url .= '&bulk_preview=' . urlencode($previewBatch);
+        }
+        return $url;
+    }
+    if ($mod === BulkImport::MODULE_GRADUATION_INDEX || $mod === BulkImport::MODULE_FOREIGN_LANGUAGE) {
+        $url = '/upload.php?section=' . urlencode($mod) . '&type=' . urlencode($mod);
         if ($previewBatch) {
             $url .= '&bulk_preview=' . urlencode($previewBatch);
         }

@@ -39,8 +39,7 @@ function record_types(): array
         'inst_college_rank'        => ['table' => 'inst_college_rank',        'label' => 'Rank in Anna University (College)',         'title_col' => 'student_name', 'approval_required' => true],
         // 3. University Rank (Students)
         'inst_student_rank'        => ['table' => 'inst_student_rank',        'label' => 'University Rank (Students)',                'title_col' => 'student_name', 'approval_required' => true],
-        // 4. II & III Year Students Above 7.5 CGPA
-        'inst_student_cgpa'        => ['table' => 'inst_student_cgpa',        'label' => 'Students Above 7.5 CGPA (II & III Year)',   'title_col' => 'student_name', 'approval_required' => true],
+        'inst_student_cgpa'        => ['table' => 'inst_student_cgpa',        'label' => 'Students Secured Above 8.5 CGPA',   'title_col' => 'class_year',  'approval_required' => true],
         // 5. Placement — Top MNCs
         'inst_placement_mnc'       => ['table' => 'inst_placement_mnc',       'label' => 'Placement in Top MNCs',                    'title_col' => 'student_name', 'approval_required' => true],
         // 6. Quality Publications (Scopus / SCI / Springer / UGC CARE / H-Index)
@@ -120,6 +119,26 @@ function record_types(): array
         $filtered = $all;
     }
 
+    // Dynamic Generic Metrics from Form Studio
+    try {
+        $gmStmt = db()->query("SELECT metric_key, name FROM metrics WHERE metric_type = 'generic' AND status = 1 ORDER BY display_order ASC");
+        if ($gmStmt) {
+            foreach ($gmStmt->fetchAll(PDO::FETCH_ASSOC) as $gm) {
+                $mKey = $gm['metric_key'];
+                $filtered[$mKey] = [
+                    'table'             => 'generic_metric_records',
+                    'label'             => $gm['name'],
+                    'title_col'         => 'title',
+                    'approval_required' => true,
+                    'metric_key'        => $mKey,
+                    'is_generic'        => true,
+                ];
+            }
+        }
+    } catch (\Throwable $e) {
+        // Ignore if metrics table not ready
+    }
+
     return $filtered;
 }
 
@@ -158,6 +177,18 @@ function record_categories(): array
     $known = record_types();
     foreach ($cats as $key => $cat) {
         $cats[$key]['types'] = array_values(array_filter($cat['types'], fn($t) => isset($known[$t])));
+    }
+
+    foreach ($known as $k => $info) {
+        if (!empty($info['is_generic'])) {
+            if (in_array($k, ['graduation_index', 'admission', 'foreign_language'], true)) {
+                $cats['student']['types'][] = $k;
+            } elseif (in_array($k, ['international_conference'], true)) {
+                $cats['faculty']['types'][] = $k;
+            } else {
+                $cats['activity']['types'][] = $k;
+            }
+        }
     }
 
     return $cats;
@@ -1667,6 +1698,11 @@ function records_list(string $type, ?string $department = null, ?string $status 
     $sql = "SELECT * FROM `{$t['table']}` WHERE 1=1";
     $params = [];
 
+    if (!empty($t['metric_key'])) {
+        $sql .= " AND metric_key = ?";
+        $params[] = $t['metric_key'];
+    }
+
     if (isset($t['category_val'])) {
         $sql .= " AND (category = ? OR (category IS NULL AND ? = 'Co-Curricular'))";
         $params[] = $t['category_val'];
@@ -1867,6 +1903,11 @@ function pending_records(?string $department = null, ?string $stage = null, ?str
     foreach ($types as $key => $t) {
         $sql = "SELECT *, '{$key}' AS record_type FROM `{$t['table']}` WHERE status IN ($inClause)";
         $params = $targetStatuses;
+
+        if (!empty($t['metric_key'])) {
+            $sql .= " AND metric_key = ?";
+            $params[] = $t['metric_key'];
+        }
 
         if ($department) {
             $deptVars = department_variants($department);
@@ -3043,6 +3084,27 @@ function record_display_attributes(string $type, array $record): array
         $knownLabels['overall_pass_percentage'] = 'Overall Pass %';
     }
 
+    if ($type === 'patent') {
+        $ignoreCols[] = 'attachments';
+        $knownLabels['category'] = 'Patent / Copyright';
+        $knownLabels['title'] = 'Title of Work';
+        $knownLabels['patent_number'] = 'Patent / Copyright / ROC Number';
+        $knownLabels['publication_date'] = 'Date of Registration / Issue';
+        $knownLabels['document_link'] = 'Document Link';
+        $knownLabels['co_authors'] = 'Author Method / Co-Authors';
+    }
+
+    if ($type === 'inst_sports_state' || $type === 'inst_sports_national') {
+        $knownLabels['level_secured']          = 'Competition Level';
+        $knownLabels['participation_position'] = 'Result / Position';
+        $knownLabels['award']                  = 'Medal';
+        if (empty($record['participation_id'])) {
+            $ignoreCols[] = 'participation_id';
+        } else {
+            $knownLabels['participation_id']   = 'Linked Participation ID';
+        }
+    }
+
     $attributes = [];
     foreach ($record as $k => $v) {
         if (in_array($k, $ignoreCols, true)) {
@@ -3113,6 +3175,40 @@ function record_display_attributes(string $type, array $record): array
                 'label' => 'All Authors (' . count($pubAuthors) . ')',
                 'value' => publication_authors_text($pubAuthors),
             ];
+        }
+    }
+
+    if (isset($record['data_json']) && is_string($record['data_json'])) {
+        $dataArr = json_decode($record['data_json'], true);
+        if (is_array($dataArr)) {
+            $fieldLabels = [];
+            if (!empty($record['metric_key'])) {
+                try {
+                    $mStmt = db()->prepare("SELECT config_json FROM metrics WHERE metric_key = ?");
+                    $mStmt->execute([$record['metric_key']]);
+                    $cfgJson = $mStmt->fetchColumn();
+                    if ($cfgJson) {
+                        $cfg = json_decode($cfgJson, true);
+                        foreach ($cfg['fields'] ?? [] as $f) {
+                            $fieldLabels[$f['key']] = $f['label'] ?? ucwords(str_replace('_', ' ', $f['key']));
+                        }
+                    }
+                } catch (\Throwable $e) {}
+            }
+            foreach ($dataArr as $dk => $dv) {
+                if (in_array($dk, ['student_list_data', 'student_list_file'], true)) continue;
+                $label = $fieldLabels[$dk] ?? ucwords(str_replace('_', ' ', $dk));
+                if (is_array($dv)) {
+                    $dispVal = json_encode($dv, JSON_UNESCAPED_UNICODE);
+                } else {
+                    $dispVal = (string)($dv ?? '');
+                }
+                $attributes[] = [
+                    'key'   => $dk,
+                    'label' => $label,
+                    'value' => $dispVal,
+                ];
+            }
         }
     }
 

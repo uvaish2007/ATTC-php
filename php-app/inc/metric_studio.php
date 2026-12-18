@@ -152,10 +152,36 @@ function ensure_metric_studio_schema(): void
         INDEX `idx_gen_status` (`status`)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 
-    // Ensure proof_file in generic_metric_records can hold multiple filenames / JSON metadata
+    // Ensure proof_file, review_remark, and created_by in generic_metric_records
     try {
         $pdo->exec("ALTER TABLE `generic_metric_records` MODIFY COLUMN `proof_file` TEXT NULL");
     } catch (Throwable $e) {}
+    try {
+        $pdo->exec("ALTER TABLE `generic_metric_records` ADD COLUMN `review_remark` TEXT NULL AFTER `remarks`");
+    } catch (Throwable $e) {}
+    try {
+        $pdo->exec("ALTER TABLE `generic_metric_records` ADD COLUMN `created_by` INT NULL AFTER `user_id`");
+    } catch (Throwable $e) {}
+
+    // Ensure generic_metric_student_items table exists
+    $pdo->exec("CREATE TABLE IF NOT EXISTS `generic_metric_student_items` (
+        `id` INT AUTO_INCREMENT PRIMARY KEY,
+        `record_id` INT NOT NULL,
+        `metric_key` VARCHAR(64) NOT NULL,
+        `academic_year` VARCHAR(20) NOT NULL,
+        `department` VARCHAR(50) NOT NULL,
+        `reg_no` VARCHAR(64) NOT NULL,
+        `student_name` VARCHAR(255) NOT NULL,
+        `final_year_status` VARCHAR(50) NULL,
+        `graduation_status` VARCHAR(50) NULL,
+        `arrear_history` VARCHAR(50) NULL,
+        `cgpa` DECIMAL(4,2) NULL,
+        `data_json` TEXT NULL,
+        `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        INDEX `idx_gms_record` (`record_id`),
+        INDEX `idx_gms_metric_year` (`metric_key`, `academic_year`),
+        INDEX `idx_gms_reg_no` (`reg_no`)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 
     // 4. Ensure metric_option_sets table exists (Shared reusable dropdown sets)
     $pdo->exec("CREATE TABLE IF NOT EXISTS `metric_option_sets` (
@@ -209,6 +235,12 @@ function ensure_metric_studio_schema(): void
 
     // 8. Migrate and synchronize the 30 approved institutional targets into DB
     metric_studio_sync_approved_targets();
+
+    // 9. Ensure the 5 canonical metrics are fully configured and up to date
+    metric_studio_ensure_five_canonical_metrics();
+
+    // 10. Synchronize the exact authoritative 35-metric order across all modules
+    metric_studio_sync_35_metrics_order();
 
     $initialized = true;
 }
@@ -319,6 +351,960 @@ function metric_studio_default_attachment_config(): array
         'max_file_mb'   => 2,
         'help_text'     => 'PDF document strictly 2 MB or less.',
     ];
+}
+
+/**
+ * Safely evaluates mathematical formula strings with placeholder tags like:
+ * ({students_graduated} / {student_strength}) * 100
+ * {students_graduated} - {graduated_with_arrear}
+ * {student_strength} - {students_graduated}
+ * Handles zero division gracefully.
+ */
+function metric_studio_eval_formula(string $formula, array $dataValues): float|int
+{
+    if (trim($formula) === '') {
+        return 0;
+    }
+
+    // Replace {key} placeholders with numeric values
+    $expr = preg_replace_callback('/\{([a-zA-Z0-9_]+)\}/', function ($matches) use ($dataValues) {
+        $key = $matches[1];
+        $val = $dataValues[$key] ?? 0;
+        if (!is_numeric($val)) {
+            $val = 0;
+        }
+        return '(' . (float)$val . ')';
+    }, $formula);
+
+    // Sanitize: allow only numbers, parentheses, decimal points, and + - * / operators
+    if (preg_match('/[^0-9\.\+\-\*\/\(\)\s]/', $expr)) {
+        return 0;
+    }
+
+    // Guard against division by zero in / (0) or / 0
+    if (preg_match('~/\s*\(?\s*0+(\.0+)?\s*\)?~', $expr)) {
+        return 0.0;
+    }
+
+    try {
+        $res = null;
+        $evalCode = '$res = (' . $expr . ');';
+        @eval($evalCode);
+        if ($res === null || is_nan((float)$res) || is_infinite((float)$res)) {
+            return 0.0;
+        }
+        return is_float($res) ? round($res, 2) : $res;
+    } catch (\Throwable $e) {
+        return 0.0;
+    }
+}
+
+/**
+ * Parses uploaded student list (CSV, XLSX, XLS) or processes attachment.
+ * Validates mandatory columns and detects duplicate student register numbers.
+ *
+ * @param string $tmpPath
+ * @param string $origName
+ * @param string $module
+ * @return array{0: bool, 1: string, 2: array}
+ */
+function metric_studio_parse_student_list(string $tmpPath, string $origName, string $module): array
+{
+    if (!is_file($tmpPath)) {
+        return [false, 'Uploaded file not found on server.', []];
+    }
+
+    $ext = strtolower(pathinfo($origName, PATHINFO_EXTENSION));
+    $allowedExts = ['csv', 'xlsx', 'xls', 'pdf'];
+    if (!in_array($ext, $allowedExts, true)) {
+        return [false, 'Student list must be in CSV (.csv), Excel (.xlsx/.xls), or PDF (.pdf) format.', []];
+    }
+
+    // If PDF, it is a document attachment of the student list
+    if ($ext === 'pdf') {
+        return [true, '', []];
+    }
+
+    $rows = [];
+    if ($ext === 'csv') {
+        $handle = @fopen($tmpPath, 'r');
+        if (!$handle) {
+            return [false, 'Unable to read uploaded CSV file.', []];
+        }
+        $header = null;
+        $lineNum = 0;
+        while (($data = fgetcsv($handle, 4096, ',', '"', "\\")) !== false) {
+            $lineNum++;
+            if ($lineNum === 1) {
+                if (isset($data[0])) {
+                    $data[0] = preg_replace('/[\x{EF}\x{BB}\x{BF}]/u', '', $data[0]);
+                }
+                $header = array_map(fn($h) => strtolower(trim((string)$h)), $data);
+                continue;
+            }
+            if (empty(array_filter($data, fn($v) => trim((string)$v) !== ''))) {
+                continue;
+            }
+            $rowObj = [];
+            foreach ($header as $idx => $colName) {
+                $rowObj[$colName] = trim((string)($data[$idx] ?? ''));
+            }
+            $rows[] = $rowObj;
+        }
+        fclose($handle);
+    } elseif ($ext === 'xlsx' || $ext === 'xls') {
+        require_once __DIR__ . '/xlsx_reader.php';
+        if (class_exists('SimpleXlsxReader')) {
+            try {
+                $sheets = SimpleXlsxReader::parseFile($tmpPath);
+                $firstSheet = reset($sheets) ?: [];
+                $sheetRows = $firstSheet['rows'] ?? [];
+                if (!empty($sheetRows)) {
+                    $headerRow = array_shift($sheetRows);
+                    $header = array_map(fn($h) => strtolower(trim((string)$h)), $headerRow);
+                    foreach ($sheetRows as $data) {
+                        if (empty(array_filter($data, fn($v) => trim((string)$v) !== ''))) {
+                            continue;
+                        }
+                        $rowObj = [];
+                        foreach ($header as $idx => $colName) {
+                            $rowObj[$colName] = trim((string)($data[$idx] ?? ''));
+                        }
+                        $rows[] = $rowObj;
+                    }
+                }
+            } catch (\Throwable $e) {
+                return [false, 'Failed to parse Excel file: ' . $e->getMessage(), []];
+            }
+        }
+    }
+
+    $parsedStudents = [];
+    $seenRegNos = [];
+    $rowErrors = [];
+
+    foreach ($rows as $idx => $r) {
+        $rowNum = $idx + 2;
+        $regNo = '';
+        foreach (['reg_no', 'register_number', 'register number', 'reg no', 'roll_no', 'roll number', 'student register number'] as $alias) {
+            if (!empty($r[$alias])) {
+                $regNo = trim((string)$r[$alias]);
+                break;
+            }
+        }
+
+        $name = '';
+        foreach (['student_name', 'name', 'student name', 'candidate_name', 'candidate name'] as $alias) {
+            if (!empty($r[$alias])) {
+                $name = trim((string)$r[$alias]);
+                break;
+            }
+        }
+
+        if (str_starts_with(strtoupper($regNo), '[EXAMPLE') || str_starts_with(strtoupper($name), '[EXAMPLE')) {
+            continue;
+        }
+
+        if ($regNo === '') {
+            $rowErrors[] = "Row {$rowNum}: Student Register Number is missing.";
+            continue;
+        }
+
+        if ($name === '') {
+            $rowErrors[] = "Row {$rowNum}: Student Name is missing.";
+            continue;
+        }
+
+        $regKey = strtoupper($regNo);
+        if (isset($seenRegNos[$regKey])) {
+            $rowErrors[] = "Row {$rowNum}: Duplicate Student Register Number '{$regNo}' (already present on row " . $seenRegNos[$regKey] . ").";
+            continue;
+        }
+        $seenRegNos[$regKey] = $rowNum;
+
+        $cgpa = null;
+        foreach (['cgpa', 'cgpa score', 'gpa'] as $alias) {
+            if (isset($r[$alias]) && is_numeric($r[$alias])) {
+                $cgpa = round((float)$r[$alias], 2);
+                break;
+            }
+        }
+
+        $finalYear = '';
+        foreach (['final_year_status', 'final year status', 'final_year', 'year'] as $alias) {
+            if (!empty($r[$alias])) {
+                $finalYear = trim((string)$r[$alias]);
+                break;
+            }
+        }
+
+        $gradStatus = '';
+        foreach (['graduation_status', 'graduation status', 'graduated'] as $alias) {
+            if (!empty($r[$alias])) {
+                $gradStatus = trim((string)$r[$alias]);
+                break;
+            }
+        }
+
+        $arrearHist = '';
+        foreach (['arrear_history', 'arrear history status', 'arrear history', 'arrears'] as $alias) {
+            if (!empty($r[$alias])) {
+                $arrearHist = trim((string)$r[$alias]);
+                break;
+            }
+        }
+
+        $parsedStudents[] = [
+            'reg_no'            => $regNo,
+            'student_name'      => $name,
+            'final_year_status' => $finalYear,
+            'graduation_status' => $gradStatus,
+            'arrear_history'    => $arrearHist,
+            'cgpa'              => $cgpa,
+            'data_json'         => json_encode($r, JSON_UNESCAPED_UNICODE),
+        ];
+    }
+
+    if (!empty($rowErrors)) {
+        $firstErrors = array_slice($rowErrors, 0, 5);
+        $msg = implode(' ', $firstErrors);
+        if (count($rowErrors) > 5) {
+            $msg .= ' (' . (count($rowErrors) - 5) . ' more row errors)';
+        }
+        return [false, $msg, []];
+    }
+
+    return [true, '', $parsedStudents];
+}
+
+/**
+ * Ensures the 5 canonical academic metrics specified by IQAC are fully registered,
+ * canonically named, keyed, and configured with dynamic forms in Form Studio.
+ */
+function metric_studio_ensure_five_canonical_metrics(): void
+{
+    $pdo = db();
+
+    $fiveMetrics = [
+        'graduation_index' => [
+            'name'                => 'Graduation Index',
+            'category'            => 'UNIVERSITY AND STUDENT PERFORMANCE',
+            'description'         => 'Department graduation index tracking, final year student strength, graduates with and without arrears, backlogs, and CGPA.',
+            'help_text'           => 'Enter department student strength and graduate counts. Without arrear, backlogs, and graduation index % calculate automatically.',
+            'display_order'       => 2,
+            'default_type'        => 'gen_graduation_index',
+            'supported_types'     => ['gen_graduation_index'],
+            'metric_type'         => 'generic',
+            'faculty_visible'     => 1,
+            'coordinator_visible' => 1,
+            'hod_visible'         => 1,
+            'principal_visible'   => 1,
+            'status'              => 1,
+            'fields'              => [
+                [
+                    'key'         => 'department',
+                    'label'       => 'Department Name',
+                    'type'        => 'academic_dept',
+                    'required'    => true,
+                    'col_span'    => 6,
+                    'placeholder' => 'Select Department',
+                    'help_text'   => 'Academic department being evaluated',
+                ],
+                [
+                    'key'         => 'academic_year',
+                    'label'       => 'Academic Year',
+                    'type'        => 'academic_year',
+                    'required'    => true,
+                    'col_span'    => 6,
+                    'placeholder' => 'Select Academic Year',
+                    'help_text'   => 'Synchronized with centralized institutional Academic Year',
+                ],
+                [
+                    'key'         => 'student_strength',
+                    'label'       => 'Student Strength (Final Year)',
+                    'type'        => 'integer',
+                    'min'         => 0,
+                    'required'    => true,
+                    'col_span'    => 4,
+                    'placeholder' => 'Total final year students',
+                    'help_text'   => 'Total registered student count in final year',
+                ],
+                [
+                    'key'         => 'students_graduated',
+                    'label'       => 'Number of Students Graduated',
+                    'type'        => 'integer',
+                    'min'         => 0,
+                    'required'    => true,
+                    'col_span'    => 4,
+                    'placeholder' => 'Total graduates',
+                    'help_text'   => 'Number of students who successfully graduated',
+                ],
+                [
+                    'key'         => 'graduated_with_arrear',
+                    'label'       => 'Number of Students Graduated With Arrear History',
+                    'type'        => 'integer',
+                    'min'         => 0,
+                    'required'    => true,
+                    'col_span'    => 4,
+                    'placeholder' => 'Graduated with arrear history',
+                    'help_text'   => 'Graduates who had backlogs/arrears during their degree',
+                ],
+                [
+                    'key'         => 'graduated_without_arrear',
+                    'label'       => 'Number of Students Graduated Without Arrear History',
+                    'type'        => 'calculated',
+                    'formula'     => '{students_graduated} - {graduated_with_arrear}',
+                    'readonly'    => true,
+                    'col_span'    => 4,
+                    'placeholder' => 'Calculated automatically',
+                    'help_text'   => 'Students Graduated - Graduated With Arrear History',
+                ],
+                [
+                    'key'         => 'students_with_backlogs',
+                    'label'       => 'Number of Students With Backlogs',
+                    'type'        => 'calculated',
+                    'formula'     => '{student_strength} - {students_graduated}',
+                    'readonly'    => true,
+                    'col_span'    => 4,
+                    'placeholder' => 'Calculated automatically',
+                    'help_text'   => 'Final Year Strength - Number of Students Graduated',
+                ],
+                [
+                    'key'         => 'graduation_index_pct',
+                    'label'       => 'Graduation Index (%)',
+                    'type'        => 'calculated',
+                    'formula'     => '({students_graduated} / {student_strength}) * 100',
+                    'readonly'    => true,
+                    'col_span'    => 4,
+                    'placeholder' => '0.00%',
+                    'help_text'   => '(Number of Students Graduated / Final Year Strength) * 100',
+                ],
+                [
+                    'key'           => 'student_list',
+                    'label'         => 'Student List with CGPA',
+                    'type'          => 'bulk_student_list',
+                    'bulk_template' => 'graduation_index',
+                    'required'      => false,
+                    'col_span'      => 12,
+                    'help_text'     => 'Upload Excel/CSV student list with Register Number, Name, Final-Year Status, Graduation Status, Arrear History, and CGPA.',
+                ],
+            ],
+            'attachment' => [
+                'enabled'       => true,
+                'label'         => 'Supporting Proof / Consolidated Result Sheet',
+                'required'      => false,
+                'allowed_types' => ['pdf', 'xlsx', 'csv'],
+                'max_file_mb'   => 5,
+                'max_files'     => 1,
+                'help_text'     => 'Official controller of examinations result sheet or graduation notification (PDF / Excel <= 5 MB).',
+            ],
+        ],
+        'admission' => [
+            'name'                => 'Admission',
+            'category'            => 'UNIVERSITY AND STUDENT PERFORMANCE',
+            'description'         => 'Student admission entry, faculty referral attribution, counselling/management quota, and scholarship categorization.',
+            'help_text'           => 'Select faculty to automatically populate department. Select scholarship category and specify details if Other is selected.',
+            'display_order'       => 32,
+            'default_type'        => 'gen_admission',
+            'supported_types'     => ['gen_admission'],
+            'metric_type'         => 'generic',
+            'faculty_visible'     => 1,
+            'coordinator_visible' => 1,
+            'hod_visible'         => 1,
+            'principal_visible'   => 1,
+            'status'              => 1,
+            'fields'              => [
+                [
+                    'key'               => 'faculty_name',
+                    'label'             => 'Faculty Name',
+                    'type'              => 'faculty_select',
+                    'target_dept_field' => 'faculty_dept',
+                    'required'          => true,
+                    'col_span'          => 6,
+                    'placeholder'       => 'Select Faculty',
+                    'help_text'         => 'Faculty member associated with admission referral',
+                ],
+                [
+                    'key'         => 'faculty_dept',
+                    'label'       => 'Faculty Department',
+                    'type'        => 'text',
+                    'readonly'    => true,
+                    'required'    => true,
+                    'col_span'    => 6,
+                    'placeholder' => 'Auto-populated from faculty profile',
+                    'help_text'   => 'Synchronized with faculty directory profile',
+                ],
+                [
+                    'key'         => 'student_name',
+                    'label'       => 'Admitted Student Name',
+                    'type'        => 'text',
+                    'required'    => true,
+                    'col_span'    => 6,
+                    'placeholder' => 'Student full name',
+                    'help_text'   => 'Full candidate name as per 12th mark sheet',
+                ],
+                [
+                    'key'         => 'branch',
+                    'label'       => 'Branch of Admitted Student',
+                    'type'        => 'academic_dept',
+                    'required'    => true,
+                    'col_span'    => 6,
+                    'placeholder' => 'Select Branch / Programme',
+                    'help_text'   => 'Admitted engineering programme / branch',
+                ],
+                [
+                    'key'         => 'admission_date',
+                    'label'       => 'Admission Date',
+                    'type'        => 'date',
+                    'required'    => true,
+                    'col_span'    => 4,
+                    'placeholder' => 'YYYY-MM-DD',
+                    'help_text'   => 'Date admission was formalized',
+                ],
+                [
+                    'key'         => 'admission_mode',
+                    'label'       => 'Mode of Admission',
+                    'type'        => 'select',
+                    'required'    => true,
+                    'col_span'    => 4,
+                    'options'     => [
+                        ['value' => 'Counselling', 'label' => 'Counselling'],
+                        ['value' => 'Management',  'label' => 'Management'],
+                    ],
+                    'placeholder' => 'Select mode of admission',
+                    'help_text'   => 'TNEA Single Window Counselling or Management Quota',
+                ],
+                [
+                    'key'         => 'scholarship_category',
+                    'label'       => 'Scholarship Category',
+                    'type'        => 'select',
+                    'required'    => false,
+                    'col_span'    => 4,
+                    'options'     => [
+                        ['value' => '7.5%',  'label' => '7.5%'],
+                        ['value' => 'FG',    'label' => 'FG'],
+                        ['value' => 'BC',    'label' => 'BC'],
+                        ['value' => 'Other', 'label' => 'Other'],
+                    ],
+                    'placeholder' => 'Select scholarship (if applicable)',
+                    'help_text'   => '7.5% Govt School, First Graduate (FG), BC/MBC, or Other',
+                ],
+                [
+                    'key'         => 'other_scholarship',
+                    'label'       => 'Specify Other Scholarship',
+                    'type'        => 'text',
+                    'required'    => false,
+                    'col_span'    => 12,
+                    'placeholder' => 'Enter scholarship scheme details...',
+                    'help_text'   => 'Required when scholarship category is Other',
+                    'conditional' => [
+                        'field'    => 'scholarship_category',
+                        'operator' => 'equals',
+                        'value'    => 'Other',
+                    ],
+                ],
+            ],
+            'attachment' => [
+                'enabled'       => true,
+                'label'         => 'Allotment Order / Admission Proof',
+                'required'      => false,
+                'allowed_types' => ['pdf'],
+                'max_file_mb'   => 2,
+                'max_files'     => 1,
+                'help_text'     => 'Allotment order or fee receipt in PDF format (<= 2 MB).',
+            ],
+        ],
+        'international_conference' => [
+            'name'                => 'International Conference',
+            'category'            => 'RESEARCH AND PUBLICATIONS',
+            'description'         => 'International conference organisation, expert committee members, coordinators, participants, and event reports.',
+            'help_text'           => 'Dynamic committee members and coordinator rows are generated automatically according to the counts specified.',
+            'display_order'       => 33,
+            'default_type'        => 'gen_international_conference',
+            'supported_types'     => ['gen_international_conference'],
+            'metric_type'         => 'generic',
+            'faculty_visible'     => 1,
+            'coordinator_visible' => 1,
+            'hod_visible'         => 1,
+            'principal_visible'   => 1,
+            'status'              => 1,
+            'fields'              => [
+                [
+                    'key'         => 'conference_title',
+                    'label'       => 'Conference Title',
+                    'type'        => 'text',
+                    'required'    => true,
+                    'col_span'    => 8,
+                    'placeholder' => 'Title of the International Conference',
+                    'help_text'   => 'Official international conference title',
+                ],
+                [
+                    'key'         => 'academic_year',
+                    'label'       => 'Academic Year',
+                    'type'        => 'academic_year',
+                    'required'    => true,
+                    'col_span'    => 4,
+                    'placeholder' => 'Select Academic Year',
+                    'help_text'   => 'Institutional Academic Year',
+                ],
+                [
+                    'key'         => 'expert_committee_count',
+                    'label'       => 'Expert Committee Member Count',
+                    'type'        => 'integer',
+                    'min'         => 0,
+                    'required'    => true,
+                    'col_span'    => 6,
+                    'placeholder' => 'e.g. 3',
+                    'help_text'   => 'Generates dynamic committee member rows below',
+                ],
+                [
+                    'key'             => 'expert_committee_members',
+                    'label'           => 'Expert Committee Members',
+                    'type'            => 'repeated_group',
+                    'driven_by'       => 'expert_committee_count',
+                    'col_span'        => 12,
+                    'help_text'       => 'Enter Name and Designation for each Expert Committee Member',
+                    'repeated_fields' => [
+                        ['key' => 'name', 'label' => 'Name', 'type' => 'text', 'required' => true, 'col_span' => 6],
+                        ['key' => 'designation', 'label' => 'Designation', 'type' => 'text', 'required' => true, 'col_span' => 6],
+                    ],
+                ],
+                [
+                    'key'         => 'convenor',
+                    'label'       => 'Convenor',
+                    'type'        => 'text',
+                    'required'    => true,
+                    'col_span'    => 6,
+                    'placeholder' => 'Name of the Convenor',
+                    'help_text'   => 'Lead faculty convenor for the conference',
+                ],
+                [
+                    'key'         => 'co_convenor',
+                    'label'       => 'Co-Convenor',
+                    'type'        => 'text',
+                    'required'    => false,
+                    'col_span'    => 6,
+                    'placeholder' => 'Name of the Co-Convenor (Optional)',
+                    'help_text'   => 'Faculty co-convenor if applicable',
+                ],
+                [
+                    'key'         => 'coordinator_count',
+                    'label'       => 'Coordinator Count',
+                    'type'        => 'integer',
+                    'min'         => 0,
+                    'required'    => true,
+                    'col_span'    => 6,
+                    'placeholder' => 'e.g. 2',
+                    'help_text'   => 'Generates dynamic coordinator name inputs below',
+                ],
+                [
+                    'key'             => 'coordinator_names',
+                    'label'           => 'Coordinator Names',
+                    'type'            => 'repeated_group',
+                    'driven_by'       => 'coordinator_count',
+                    'col_span'        => 12,
+                    'help_text'       => 'Enter Coordinator Name for each coordinator',
+                    'repeated_fields' => [
+                        ['key' => 'coordinator_name', 'label' => 'Coordinator Name', 'type' => 'text', 'required' => true, 'col_span' => 12],
+                    ],
+                ],
+                [
+                    'key'         => 'conference_date',
+                    'label'       => 'Date',
+                    'type'        => 'date',
+                    'required'    => true,
+                    'col_span'    => 6,
+                    'placeholder' => 'YYYY-MM-DD',
+                    'help_text'   => 'Conference conduct date or starting date',
+                ],
+                [
+                    'key'         => 'participants_count',
+                    'label'       => 'Number of Participants',
+                    'type'        => 'integer',
+                    'min'         => 0,
+                    'required'    => true,
+                    'col_span'    => 6,
+                    'placeholder' => 'Total registered delegates and authors',
+                    'help_text'   => 'Total participating authors and delegates',
+                ],
+                [
+                    'key'         => 'description',
+                    'label'       => 'Description',
+                    'type'        => 'textarea',
+                    'required'    => false,
+                    'col_span'    => 12,
+                    'placeholder' => 'Detailed conference summary, themes, keynotes, and outcomes...',
+                    'help_text'   => 'Comprehensive conference narrative and outcomes',
+                ],
+            ],
+            'attachment' => [
+                'enabled'       => true,
+                'label'         => 'Report Attachment (Proceedings / Report)',
+                'required'      => true,
+                'allowed_types' => ['pdf'],
+                'max_file_mb'   => 5,
+                'max_files'     => 1,
+                'help_text'     => 'Comprehensive conference completion report or proceedings cover in PDF (<= 5 MB).',
+            ],
+        ],
+        'foreign_language' => [
+            'name'                => 'Implementing Foreign Language',
+            'category'            => 'CERTIFICATIONS, INDUSTRY AND TRAINING',
+            'description'         => 'Foreign language programme implementation (German, Japanese, French, etc.), student enrollment, and partner collaborations.',
+            'help_text'           => 'Capture language, implementation year, registered students, agency partner, and enrolled student list.',
+            'display_order'       => 34,
+            'default_type'        => 'gen_foreign_language',
+            'supported_types'     => ['gen_foreign_language'],
+            'metric_type'         => 'generic',
+            'faculty_visible'     => 1,
+            'coordinator_visible' => 1,
+            'hod_visible'         => 1,
+            'principal_visible'   => 1,
+            'status'              => 1,
+            'fields'              => [
+                [
+                    'key'         => 'language_name',
+                    'label'       => 'Language Name',
+                    'type'        => 'text',
+                    'required'    => true,
+                    'col_span'    => 6,
+                    'placeholder' => 'e.g. Japanese (N5), German (A1), French',
+                    'help_text'   => 'Foreign language course taught',
+                ],
+                [
+                    'key'         => 'implemented_year',
+                    'label'       => 'Implemented Year',
+                    'type'        => 'academic_year',
+                    'required'    => true,
+                    'col_span'    => 6,
+                    'placeholder' => 'Select Academic Year',
+                    'help_text'   => 'Academic year when the language programme was conducted',
+                ],
+                [
+                    'key'         => 'registered_students_count',
+                    'label'       => 'Number of Students Registered',
+                    'type'        => 'integer',
+                    'min'         => 0,
+                    'required'    => true,
+                    'col_span'    => 6,
+                    'placeholder' => 'e.g. 45',
+                    'help_text'   => 'Total students officially enrolled in the course',
+                ],
+                [
+                    'key'         => 'collaborating_agency',
+                    'label'       => 'Collaborating Agency or Person',
+                    'type'        => 'text',
+                    'required'    => true,
+                    'col_span'    => 6,
+                    'placeholder' => 'e.g. Japan Foundation / Goethe-Institut / Trainer',
+                    'help_text'   => 'Partner organization, trainer, or resource person',
+                ],
+                [
+                    'key'         => 'agency_details',
+                    'label'       => 'Details of the Agency or Person',
+                    'type'        => 'textarea',
+                    'required'    => false,
+                    'col_span'    => 12,
+                    'placeholder' => 'Address, credentials, contact information, and scope of collaboration...',
+                    'help_text'   => 'Background and qualifications of the trainer or agency',
+                ],
+                [
+                    'key'           => 'student_list',
+                    'label'         => 'Student List Attachment / Bulk Student List',
+                    'type'          => 'bulk_student_list',
+                    'bulk_template' => 'foreign_language',
+                    'required'      => true,
+                    'col_span'      => 12,
+                    'help_text'     => 'Upload registered student list Excel / CSV with student register numbers and names.',
+                ],
+            ],
+            'attachment' => [
+                'enabled'       => true,
+                'label'         => 'Course Completion / Syllabus / Agreement Document',
+                'required'      => false,
+                'allowed_types' => ['pdf'],
+                'max_file_mb'   => 5,
+                'max_files'     => 1,
+                'help_text'     => 'Signed MOU, course completion certificate, or attendance report (PDF <= 5 MB).',
+            ],
+        ],
+        'international_university_collab' => [
+            'name'                => 'International University Collaboration',
+            'category'            => 'CERTIFICATIONS, INDUSTRY AND TRAINING',
+            'description'         => 'MoU with foreign universities, international collaborations, validity periods, joint activities, and student exchange.',
+            'help_text'           => 'Document international academic partnerships, validity dates, joint activities, and student participation.',
+            'display_order'       => 35,
+            'default_type'        => 'gen_international_university_collab',
+            'supported_types'     => ['gen_international_university_collab'],
+            'metric_type'         => 'generic',
+            'faculty_visible'     => 1,
+            'coordinator_visible' => 1,
+            'hod_visible'         => 1,
+            'principal_visible'   => 1,
+            'status'              => 1,
+            'fields'              => [
+                [
+                    'key'         => 'university_name',
+                    'label'       => 'Name of the University',
+                    'type'        => 'text',
+                    'required'    => true,
+                    'col_span'    => 6,
+                    'placeholder' => 'Foreign partner university name',
+                    'help_text'   => 'Full official title of the foreign university',
+                ],
+                [
+                    'key'         => 'country',
+                    'label'       => 'Country of Origin',
+                    'type'        => 'text',
+                    'required'    => true,
+                    'col_span'    => 6,
+                    'placeholder' => 'e.g. United Kingdom, USA, Germany, Japan',
+                    'help_text'   => 'Country where the university is located',
+                ],
+                [
+                    'key'         => 'mou_signed_date',
+                    'label'       => 'MOU Signed Date',
+                    'type'        => 'date',
+                    'required'    => true,
+                    'col_span'    => 6,
+                    'placeholder' => 'YYYY-MM-DD',
+                    'help_text'   => 'Official date of MOU signing or execution',
+                ],
+                [
+                    'key'         => 'mou_validity',
+                    'label'       => 'MOU Validity Period / Valid Upto',
+                    'type'        => 'text',
+                    'required'    => true,
+                    'col_span'    => 6,
+                    'placeholder' => 'e.g. 5 Years or Valid upto 2029-12-31',
+                    'help_text'   => 'Duration of validity or expiration date',
+                ],
+                [
+                    'key'         => 'activities_count',
+                    'label'       => 'Number of Collaborating Activities Carried Out',
+                    'type'        => 'integer',
+                    'min'         => 0,
+                    'required'    => true,
+                    'col_span'    => 6,
+                    'placeholder' => 'e.g. 4',
+                    'help_text'   => 'Count of completed activities under this MOU',
+                ],
+                [
+                    'key'         => 'participating_students_count',
+                    'label'       => 'Number of Students Participated',
+                    'type'        => 'integer',
+                    'min'         => 0,
+                    'required'    => true,
+                    'col_span'    => 6,
+                    'placeholder' => 'e.g. 28',
+                    'help_text'   => 'Students participating in exchange, webinars, or projects',
+                ],
+                [
+                    'key'         => 'activities_description',
+                    'label'       => 'Names of Activities and Description',
+                    'type'        => 'textarea',
+                    'required'    => true,
+                    'col_span'    => 12,
+                    'placeholder' => 'Itemize activities: Joint research symposiums, guest lectures, student exchange programmes, internships...',
+                    'help_text'   => 'Detailed narrative description of all collaboration activities',
+                ],
+            ],
+            'attachment' => [
+                'enabled'       => true,
+                'label'         => 'Signed MOU Copy / Activity Report Attachment',
+                'required'      => true,
+                'allowed_types' => ['pdf'],
+                'max_file_mb'   => 5,
+                'max_files'     => 1,
+                'help_text'     => 'Signed MOU document and activity completion reports in PDF (<= 5 MB).',
+            ],
+        ],
+    ];
+
+    foreach ($fiveMetrics as $mKey => $mDef) {
+        $checkStmt = $pdo->prepare("SELECT id, name, display_order, form_config FROM `metrics` WHERE `metric_key` = ?");
+        $checkStmt->execute([$mKey]);
+        $existing = $checkStmt->fetch(PDO::FETCH_ASSOC);
+
+        $formCfg = [
+            'metric' => [
+                'name'                => $mDef['name'],
+                'metric_key'          => $mKey,
+                'category'            => $mDef['category'],
+                'description'         => $mDef['description'],
+                'faculty_visible'     => $mDef['faculty_visible'],
+                'coordinator_visible' => $mDef['coordinator_visible'],
+                'hod_visible'         => $mDef['hod_visible'],
+                'principal_visible'   => $mDef['principal_visible'],
+                'status'              => $mDef['status'],
+                'metric_type'         => $mDef['metric_type'],
+                'form_version'        => 1,
+            ],
+            'fields'     => $mDef['fields'],
+            'attachment' => $mDef['attachment'],
+            'settings'   => [
+                'version'      => 1,
+                'published_at' => date('Y-m-d H:i:s'),
+                'published_by' => 1,
+            ],
+        ];
+
+        $formCfgJson = json_encode($formCfg, JSON_UNESCAPED_UNICODE);
+        $attCfgJson  = json_encode($mDef['attachment'], JSON_UNESCAPED_UNICODE);
+        $typesJson   = json_encode($mDef['supported_types'], JSON_UNESCAPED_UNICODE);
+
+        if ($existing) {
+            $upStmt = $pdo->prepare("UPDATE `metrics` SET
+                `name` = ?,
+                `category` = ?,
+                `description` = ?,
+                `help_text` = ?,
+                `display_order` = ?,
+                `metric_type` = ?,
+                `default_type` = ?,
+                `supported_types` = ?,
+                `form_config` = ?,
+                `form_config_draft` = ?,
+                `attachment_config` = ?,
+                `faculty_visible` = ?,
+                `coordinator_visible` = ?,
+                `hod_visible` = ?,
+                `principal_visible` = ?,
+                `status` = 1
+                WHERE `id` = ?");
+            $upStmt->execute([
+                $mDef['name'],
+                $mDef['category'],
+                $mDef['description'],
+                $mDef['help_text'],
+                $mDef['display_order'],
+                $mDef['metric_type'],
+                $mDef['default_type'],
+                $typesJson,
+                $formCfgJson,
+                $formCfgJson,
+                $attCfgJson,
+                $mDef['faculty_visible'],
+                $mDef['coordinator_visible'],
+                $mDef['hod_visible'],
+                $mDef['principal_visible'],
+                $existing['id'],
+            ]);
+        } else {
+            $inStmt = $pdo->prepare("INSERT INTO `metrics` (
+                `metric_key`, `name`, `category`, `description`, `help_text`,
+                `display_order`, `faculty_visible`, `coordinator_visible`, `hod_visible`,
+                `principal_visible`, `proof_required`, `status`, `metric_type`,
+                `default_type`, `supported_types`, `form_config`, `form_config_draft`,
+                `attachment_config`, `reporting_category`, `form_version`
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?, ?, ?, ?, ?, ?, 1)");
+            $inStmt->execute([
+                $mKey,
+                $mDef['name'],
+                $mDef['category'],
+                $mDef['description'],
+                $mDef['help_text'],
+                $mDef['display_order'],
+                $mDef['faculty_visible'],
+                $mDef['coordinator_visible'],
+                $mDef['hod_visible'],
+                $mDef['principal_visible'],
+                $mDef['metric_type'],
+                $mDef['default_type'],
+                $typesJson,
+                $formCfgJson,
+                $formCfgJson,
+                $attCfgJson,
+                $mDef['category'],
+            ]);
+        }
+    }
+}
+
+/**
+ * Synchronizes the exact authoritative 35-metric order into the `metrics` table.
+ * Enforces serial positions 1 through 35, preserves stable IDs and keys,
+ * moves disabled metrics (google_ratings) to display_order 99,
+ * and keeps AWARDS (position 29) separate from RECOGNITION FOR FACULTY (position 30).
+ */
+function metric_studio_sync_35_metrics_order(): void
+{
+    $pdo = db();
+
+    // 1. Ensure disabled metric 'google_ratings' is outside active sequence (order 99, status 0)
+    $pdo->exec("UPDATE `metrics` SET `display_order` = 99, `status` = 0 WHERE `metric_key` = 'google_ratings'");
+
+    // 2. Ensure standalone 'awards' metric exists at Position 29
+    $stmtAwards = $pdo->prepare("SELECT id, name FROM `metrics` WHERE `metric_key` = 'awards'");
+    $stmtAwards->execute();
+    $existingAwards = $stmtAwards->fetch(PDO::FETCH_ASSOC);
+    if (!$existingAwards) {
+        $insertAwards = $pdo->prepare("INSERT INTO `metrics` (
+            `metric_key`, `name`, `category`, `description`, `help_text`,
+            `display_order`, `faculty_visible`, `coordinator_visible`, `hod_visible`,
+            `principal_visible`, `proof_required`, `status`, `metric_type`,
+            `default_type`, `supported_types`, `form_config`, `reporting_category`, `form_version`
+        ) VALUES (
+            'awards', 'AWARDS', 'INSTITUTIONAL AND STUDENT ACTIVITIES',
+            'Department, faculty, and student awards received from external bodies, government, and recognized agencies.',
+            'Submit external awards and honors received.',
+            29, 1, 1, 1, 1, 1, 1, 'specialized', 'inst_awards_recognitions', '[\"inst_awards_recognitions\"]', NULL, 'INSTITUTIONAL AND STUDENT ACTIVITIES', 1
+        )");
+        $insertAwards->execute();
+    } else {
+        $pdo->prepare("UPDATE `metrics` SET `name` = 'AWARDS', `display_order` = 29, `status` = 1 WHERE `metric_key` = 'awards'")->execute();
+    }
+
+    // 3. Ensure 'awards_recognitions' metric is positioned at 30 as faculty recognition
+    $pdo->prepare("UPDATE `metrics` SET
+        `name` = 'RECOGNITION FOR FACULTY / BOS MEMBERS / DC MEMBERS / QP / KEY SETTER / JOURNAL REVIEWER / RESOURCE PERSON / OTHERS',
+        `display_order` = 30,
+        `status` = 1
+        WHERE `metric_key` = 'awards_recognitions'")->execute();
+
+    // 4. Exact authoritative order 1 through 35
+    $canonicalOrder = [
+        1  => 'upercent',
+        2  => 'graduation_index',
+        3  => 'student_cgpa',
+        4  => 'placement_mnc',
+        5  => 'publications',
+        6  => 'books',
+        7  => 'patents',
+        8  => 'sponsored_research',
+        9  => 'research_centre',
+        10 => 'ipr_programmes',
+        11 => 'faculty_certifications',
+        12 => 'mou_interactions',
+        13 => 'internships',
+        14 => 'summer_training',
+        15 => 'student_projects',
+        16 => 'faculty_participations',
+        17 => 'society_memberships',
+        18 => 'newsletters',
+        19 => 'student_certifications',
+        20 => 'spoken_tutorials',
+        21 => 'inter_institute',
+        22 => 'value_added',
+        23 => 'sports',
+        24 => 'innovation_events',
+        25 => 'iic_activities',
+        26 => 'website_updations',
+        27 => 'startups',
+        28 => 'alumni_chapters',
+        29 => 'awards',
+        30 => 'awards_recognitions',
+        31 => 'nss_activities',
+        32 => 'admission',
+        33 => 'international_conference',
+        34 => 'foreign_language',
+        35 => 'international_university_collab',
+    ];
+
+    $updateOrderStmt = $pdo->prepare("UPDATE `metrics` SET `display_order` = ? WHERE `metric_key` = ?");
+    foreach ($canonicalOrder as $order => $key) {
+        $updateOrderStmt->execute([$order, $key]);
+    }
 }
 
 /**
@@ -1145,10 +2131,11 @@ function metric_studio_clean_field(array $f, int $order = 1): array
     $type  = trim((string)($f['type'] ?? 'text'));
 
     $validTypes = [
-        'text', 'textarea', 'integer', 'decimal', 'date', 'time', 'datetime',
+        'text', 'textarea', 'integer', 'decimal', 'percentage', 'date', 'time', 'datetime',
         'select', 'multiselect', 'radio', 'checkbox', 'url',
-        'email', 'tel', 'file', 'readonly', 'specialized',
-        'section_header', 'heading', 'divider', 'instructions', 'table_grid', 'acknowledgement'
+        'email', 'tel', 'file', 'readonly', 'calculated', 'specialized',
+        'section_header', 'heading', 'divider', 'instructions', 'table_grid', 'acknowledgement',
+        'academic_year', 'academic_dept', 'faculty_select', 'repeated_group', 'bulk_student_list'
     ];
     $cleanType = in_array($type, $validTypes, true) ? $type : 'text';
 
@@ -1191,7 +2178,7 @@ function metric_studio_clean_field(array $f, int $order = 1): array
     if ($rawSpan !== null && $rawSpan > 2 && $rawSpan <= 12) {
         $colSpan = $rawSpan;
         $width = ($colSpan === 12) ? 'full' : ($colSpan === 6 ? 'half' : ($rawWidth ?: "{$colSpan}/12"));
-    } elseif ($rawSpan === 2 || $rawWidth === 'full' || in_array($cleanType, ['textarea', 'section_header', 'heading', 'divider', 'instructions', 'table_grid', 'acknowledgement'], true)) {
+    } elseif ($rawSpan === 2 || $rawWidth === 'full' || in_array($cleanType, ['textarea', 'section_header', 'heading', 'divider', 'instructions', 'table_grid', 'acknowledgement', 'repeated_group', 'bulk_student_list'], true)) {
         $colSpan = 2; // Preserves backward compat with legacy assertions ($pubCfg['fields'][10]['col_span'] === 2)
         $width = 'full';
     } elseif ($rawSpan === 1 || $rawWidth === 'half') {
@@ -1234,7 +2221,7 @@ function metric_studio_clean_field(array $f, int $order = 1): array
         'placeholder'          => trim((string)($f['placeholder'] ?? '')),
         'help_text'            => trim((string)($f['help_text'] ?? '')),
         'required'             => !empty($f['required']),
-        'readonly'             => !empty($f['readonly']) || $cleanType === 'readonly',
+        'readonly'             => !empty($f['readonly']) || in_array($cleanType, ['readonly', 'calculated'], true),
         'default_val'          => isset($f['default_val']) && $f['default_val'] !== '' ? trim((string)$f['default_val']) : null,
         'min'                  => isset($f['min']) && $f['min'] !== '' ? (float)$f['min'] : null,
         'max'                  => isset($f['max']) && $f['max'] !== '' ? (float)$f['max'] : null,
@@ -1261,6 +2248,20 @@ function metric_studio_clean_field(array $f, int $order = 1): array
         'allowed_types'        => !empty($f['allowed_types']) ? (is_array($f['allowed_types']) ? $f['allowed_types'] : array_map('trim', explode(',', (string)$f['allowed_types']))) : ['pdf'],
         'max_file_mb'          => !empty($f['max_file_mb']) ? (int)$f['max_file_mb'] : 2,
         'grid_columns'         => !empty($f['grid_columns']) && is_array($f['grid_columns']) ? $f['grid_columns'] : [],
+        'formula'              => trim((string)($f['formula'] ?? '')),
+        'driven_by'            => trim((string)($f['driven_by'] ?? ($f['count_field'] ?? ''))),
+        'repeated_fields'      => !empty($f['repeated_fields']) && is_array($f['repeated_fields']) ? array_values(array_map(function($rf) {
+            return [
+                'key'         => strtolower(preg_replace('/[^a-z0-9_]+/i', '_', trim((string)($rf['key'] ?? '')))),
+                'label'       => trim((string)($rf['label'] ?? '')),
+                'type'        => trim((string)($rf['type'] ?? 'text')),
+                'required'    => !empty($rf['required']),
+                'placeholder' => trim((string)($rf['placeholder'] ?? '')),
+            ];
+        }, $f['repeated_fields'])) : [],
+        'bulk_template'        => trim((string)($f['bulk_template'] ?? '')),
+        'bulk_columns'         => !empty($f['bulk_columns']) && is_array($f['bulk_columns']) ? $f['bulk_columns'] : [],
+        'target_dept_field'    => trim((string)($f['target_dept_field'] ?? '')),
     ];
 }
 
@@ -1275,7 +2276,7 @@ function metric_studio_clean_field(array $f, int $order = 1): array
 function metric_studio_field_grid_span(array $f): int
 {
     $type = $f['type'] ?? 'text';
-    if (in_array($type, ['section_header', 'heading', 'divider', 'instructions'], true)) {
+    if (in_array($type, ['section_header', 'heading', 'divider', 'instructions', 'repeated_group', 'bulk_student_list'], true)) {
         return 12;
     }
 
@@ -1385,8 +2386,14 @@ function metric_studio_get_form_config(string|int $idOrKey, bool $draft = false)
         ];
     }
 
-    $fields = $draft ? ($metric['form_config_draft_parsed'] ?: $metric['form_config_parsed']) : $metric['form_config_parsed'];
-    $att    = $metric['attachment_config_parsed'] ?: metric_studio_default_attachment_config();
+    $cfgRaw = $draft ? ($metric['form_config_draft_parsed'] ?: $metric['form_config_parsed']) : $metric['form_config_parsed'];
+    if (is_array($cfgRaw) && isset($cfgRaw['fields']) && is_array($cfgRaw['fields'])) {
+        $fields = $cfgRaw['fields'];
+        $att    = !empty($cfgRaw['attachment']) ? $cfgRaw['attachment'] : ($metric['attachment_config_parsed'] ?: metric_studio_default_attachment_config());
+    } else {
+        $fields = is_array($cfgRaw) ? $cfgRaw : [];
+        $att    = $metric['attachment_config_parsed'] ?: metric_studio_default_attachment_config();
+    }
 
     // If metric is specialized and has no custom field config yet, generate standard core fields
     if (empty($fields) && ($metric['metric_type'] === 'specialized' || $metric['metric_type'] === 'hybrid')) {
@@ -1555,6 +2562,7 @@ function metric_studio_save_draft_form(string|int $idOrKey, array $fields, ?arra
     $coordVis = isset($settings['coordinator_visible']) ? (int)$settings['coordinator_visible'] : (int)$metric['coordinator_visible'];
     $hodVis   = isset($settings['hod_visible']) ? (int)$settings['hod_visible'] : (int)$metric['hod_visible'];
     $prinVis  = isset($settings['principal_visible']) ? (int)$settings['principal_visible'] : (int)($metric['principal_visible'] ?? 1);
+    $status   = isset($settings['status']) ? (int)$settings['status'] : (int)($metric['status'] ?? 1);
     $settJson = isset($settings['settings_json']) ? (is_array($settings['settings_json']) ? json_encode($settings['settings_json'], JSON_UNESCAPED_UNICODE) : (string)$settings['settings_json']) : ($metric['settings_json'] ?? null);
 
     $stmt = $pdo->prepare("UPDATE `metrics` SET
@@ -1568,12 +2576,14 @@ function metric_studio_save_draft_form(string|int $idOrKey, array $fields, ?arra
         `coordinator_visible` = ?,
         `hod_visible` = ?,
         `principal_visible` = ?,
+        `status` = ?,
         `settings_json` = ?
         WHERE `id` = ?");
     $stmt->execute([
         $draftJson, $attJson,
         $name, $category, $desc, $help,
         $facVis, $coordVis, $hodVis, $prinVis,
+        $status,
         $settJson,
         (int)$metric['id']
     ]);
@@ -1647,6 +2657,7 @@ function metric_studio_publish_form(string|int $idOrKey, array $fields, ?array $
     $coordVis = isset($settings['coordinator_visible']) ? (int)$settings['coordinator_visible'] : (int)$metric['coordinator_visible'];
     $hodVis   = isset($settings['hod_visible']) ? (int)$settings['hod_visible'] : (int)$metric['hod_visible'];
     $prinVis  = isset($settings['principal_visible']) ? (int)$settings['principal_visible'] : (int)($metric['principal_visible'] ?? 1);
+    $status   = isset($settings['status']) ? (int)$settings['status'] : (int)($metric['status'] ?? 1);
     $settJson = isset($settings['settings_json']) ? (is_array($settings['settings_json']) ? json_encode($settings['settings_json'], JSON_UNESCAPED_UNICODE) : (string)$settings['settings_json']) : ($metric['settings_json'] ?? null);
 
     // Update metrics table
@@ -1664,12 +2675,14 @@ function metric_studio_publish_form(string|int $idOrKey, array $fields, ?array $
         `coordinator_visible` = ?,
         `hod_visible` = ?,
         `principal_visible` = ?,
+        `status` = ?,
         `settings_json` = ?
         WHERE `id` = ?");
     $stmt->execute([
         $publishedJson, $publishedJson, $attJson, $newVer, $newType,
         $name, $category, $desc, $help,
         $facVis, $coordVis, $hodVis, $prinVis,
+        $status,
         $settJson,
         (int)$metric['id']
     ]);
@@ -1959,11 +2972,14 @@ function metric_studio_validate_submission(string $metricKey, array $postData, ?
     $optionSets = [];
 
     foreach ($fields as $f) {
+        if (!is_array($f) || empty($f['key'])) {
+            continue;
+        }
         $k = $f['key'];
         $val = $postData[$k] ?? null;
         $req = !empty($f['required']);
-        $label = $f['label'];
-        $type = $f['type'];
+        $label = $f['label'] ?? $k;
+        $type = $f['type'] ?? 'text';
 
         // Skip non-input layout elements
         if (in_array($type, ['section_header', 'heading', 'divider', 'instructions'], true)) {
@@ -2073,10 +3089,42 @@ function metric_studio_validate_submission(string $metricKey, array $postData, ?
                 }
                 $allowedVals = array_unique(array_filter($allowedVals));
 
-                if (!empty($allowedVals) && !in_array($selVal, $allowedVals, true)) {
-                    return [false, "Invalid selection '{$selVal}' for field '{$label}'.", [], null];
+                // Check if allowed options include an "Other" or "Others" choice
+                $hasOtherOpt = false;
+                foreach ($allowedVals as $av) {
+                    $avLow = strtolower(trim((string)$av));
+                    if ($avLow === 'other' || $avLow === 'others') {
+                        $hasOtherOpt = true;
+                        break;
+                    }
                 }
-                $cleanedData[$k] = $selVal;
+
+                $isOtherSelected = false;
+                $otherText = trim((string)($postData[$k . '_other'] ?? ''));
+
+                if ($hasOtherOpt) {
+                    $selValLow = strtolower($selVal);
+                    if ($selValLow === 'other' || $selValLow === 'others') {
+                        $isOtherSelected = true;
+                    } elseif ($otherText !== '' && ($selVal === '' || $selVal === $otherText || !in_array($selVal, $allowedVals, true))) {
+                        $isOtherSelected = true;
+                    }
+                }
+
+                if ($isOtherSelected) {
+                    if (!empty($f['required']) && $otherText === '') {
+                        return [false, "Please specify the details for '{$label}' (Other).", [], null];
+                    }
+                    $cleanedData[$k] = $otherText !== '' ? $otherText : $selVal;
+                    $cleanedData[$k . '_other'] = $otherText;
+                    $cleanedData[$k . '_choice'] = 'Other';
+                } else {
+                    if (!empty($allowedVals) && !in_array($selVal, $allowedVals, true)) {
+                        return [false, "Invalid selection '{$selVal}' for field '{$label}'.", [], null];
+                    }
+                    $cleanedData[$k] = $selVal;
+                    $cleanedData[$k . '_other'] = '';
+                }
             } elseif ($type === 'multiselect') {
                 $arr = is_array($val) ? $val : array_map('trim', explode(',', (string)$val));
                 $cleanArr = [];
@@ -2088,6 +3136,59 @@ function metric_studio_validate_submission(string $metricKey, array $postData, ?
                 $cleanedData[$k] = $cleanArr;
             } elseif ($type === 'checkbox') {
                 $cleanedData[$k] = !empty($val) && $val !== '0';
+            } elseif ($type === 'percentage') {
+                if (!is_numeric($val)) {
+                    return [false, "The field '{$label}' must be a valid percentage.", [], null];
+                }
+                $fltVal = (float)$val;
+                if ($fltVal < 0 || $fltVal > 100) {
+                    return [false, "The field '{$label}' must be between 0% and 100%.", [], null];
+                }
+                $cleanedData[$k] = round($fltVal, 2);
+            } elseif ($type === 'academic_year') {
+                $ayStr = trim((string)$val);
+                $isValidAy = function_exists('is_valid_academic_year') ? is_valid_academic_year($ayStr) : (bool)preg_match('/^\d{4}-\d{2}$/', $ayStr);
+                if (!$isValidAy) {
+                    return [false, "The field '{$label}' must be a valid academic year (e.g. 2024-25).", [], null];
+                }
+                $cleanedData[$k] = $ayStr;
+            } elseif ($type === 'academic_dept') {
+                $dStr = trim((string)$val);
+                $cleanedData[$k] = $dStr;
+            } elseif ($type === 'faculty_select') {
+                $facName = trim((string)$val);
+                $uStmt = db()->prepare("SELECT id, name, department FROM users WHERE name = ? OR id = ? LIMIT 1");
+                $uStmt->execute([$facName, is_numeric($facName) ? (int)$facName : 0]);
+                $uRow = $uStmt->fetch(PDO::FETCH_ASSOC);
+                if ($uRow) {
+                    $cleanedData[$k] = $uRow['name'];
+                    $targetDeptField = !empty($f['target_dept_field']) ? $f['target_dept_field'] : 'faculty_dept';
+                    $submittedDept = trim((string)($postData[$targetDeptField] ?? ''));
+                    if ($submittedDept !== '' && strcasecmp($submittedDept, (string)$uRow['department']) !== 0) {
+                        return [false, "Unauthorized department change: Faculty member '{$uRow['name']}' is associated with department '{$uRow['department']}', not '{$submittedDept}'.", [], null];
+                    }
+                    $cleanedData[$targetDeptField] = $uRow['department'];
+                } else {
+                    return [false, "The selected faculty member '{$facName}' was not found in the institution faculty directory.", [], null];
+                }
+            } elseif ($type === 'calculated') {
+                // Computed automatically; formula evaluation handled below
+                $cleanedData[$k] = 0;
+            } elseif ($type === 'repeated_group') {
+                $cleanedData[$k] = is_array($val) ? $val : [];
+            } elseif ($type === 'bulk_student_list') {
+                $bulkFile = $_FILES[$k] ?? ($_FILES['student_list'] ?? null);
+                if ($bulkFile && !empty($bulkFile['name']) && ($bulkFile['error'] ?? UPLOAD_ERR_OK) === UPLOAD_ERR_OK) {
+                    $bModule = !empty($f['bulk_template']) ? $f['bulk_template'] : $metricKey;
+                    [$bOk, $bMsg, $bStudents] = metric_studio_parse_student_list($bulkFile['tmp_name'], $bulkFile['name'], $bModule);
+                    if (!$bOk) {
+                        return [false, "{$label}: " . $bMsg, [], null];
+                    }
+                    $cleanedData['__student_items'] = $bStudents;
+                    $cleanedData[$k] = $bulkFile['name'] . ' (' . count($bStudents) . ' student records)';
+                } else {
+                    $cleanedData[$k] = is_array($val) ? json_encode($val) : trim((string)$val);
+                }
             } else {
                 $strVal = is_array($val) ? json_encode($val) : trim((string)$val);
                 if (isset($f['min_length']) && mb_strlen($strVal) < $f['min_length']) {
@@ -2101,6 +3202,147 @@ function metric_studio_validate_submission(string $metricKey, array $postData, ?
 
             if (empty($title) && !is_array($cleanedData[$k]) && $cleanedData[$k] !== '') {
                 $title = (string)$cleanedData[$k];
+            }
+        }
+    }
+
+    // Evaluate dynamic repeated groups
+    foreach ($fields as $f) {
+        if (!is_array($f) || empty($f['type']) || empty($f['key'])) {
+            continue;
+        }
+        if ($f['type'] === 'repeated_group') {
+            $k = $f['key'];
+            $label = $f['label'] ?? $k;
+            $drivenBy = !empty($f['driven_by']) ? $f['driven_by'] : '';
+            $expectedCount = $drivenBy !== '' ? (int)($cleanedData[$drivenBy] ?? ($postData[$drivenBy] ?? 0)) : 0;
+            $subFields = $f['repeated_fields'] ?? [];
+
+            $rawRows = $postData[$k] ?? [];
+            if (!is_array($rawRows)) {
+                $rawRows = json_decode((string)$rawRows, true) ?: [];
+            }
+
+            if ($drivenBy !== '') {
+                if ($expectedCount < 0) {
+                    return [false, "Count for '{$label}' cannot be negative.", [], null];
+                }
+                $actualCount = count($rawRows);
+                if ($actualCount !== $expectedCount) {
+                    return [false, "Count mismatch for '{$label}': expected {$expectedCount} entries, but received {$actualCount}.", [], null];
+                }
+            }
+
+            $validatedRows = [];
+            for ($i = 0; $i < $expectedCount; $i++) {
+                $row = $rawRows[$i] ?? [];
+                $cleanRow = [];
+                foreach ($subFields as $sf) {
+                    if (!is_array($sf) || empty($sf['key'])) {
+                        continue;
+                    }
+                    $sfKey = $sf['key'];
+                    $sfLabel = $sf['label'] ?? $sfKey;
+                    $sfReq = !empty($sf['required']);
+                    $sfVal = trim((string)($row[$sfKey] ?? ''));
+
+                    if ($sfReq && $sfVal === '') {
+                        $rowNum = $i + 1;
+                        return [false, "Row {$rowNum} of '{$label}': {$sfLabel} is required.", [], null];
+                    }
+                    $cleanRow[$sfKey] = $sfVal;
+                }
+                $validatedRows[] = $cleanRow;
+            }
+            $cleanedData[$k] = $validatedRows;
+        }
+    }
+
+    // Evaluate all calculated fields using formula expressions
+    foreach ($fields as $f) {
+        if (!is_array($f) || empty($f['type']) || empty($f['key'])) {
+            continue;
+        }
+        if ($f['type'] === 'calculated' && !empty($f['formula'])) {
+            $k = $f['key'];
+            $calcVal = metric_studio_eval_formula($f['formula'], $cleanedData);
+            $cleanedData[$k] = $calcVal;
+        }
+    }
+
+    // Institutional Metric-Specific Business Validations
+    if ($metricKey === 'graduation_index') {
+        $strength = (int)($cleanedData['student_strength'] ?? 0);
+        $graduated = (int)($cleanedData['students_graduated'] ?? 0);
+        $withArrear = (int)($cleanedData['graduated_with_arrear'] ?? 0);
+
+        if ($strength < 0 || $graduated < 0 || $withArrear < 0) {
+            return [false, 'Final-year student strength, graduated counts, and arrear counts cannot be negative.', [], null];
+        }
+
+        if ($graduated > $strength) {
+            return [false, "Number of Students Graduated ({$graduated}) cannot exceed final-year Student Strength ({$strength}).", [], null];
+        }
+
+        if ($withArrear > $graduated) {
+            return [false, "Number of Students Graduated With Arrear History ({$withArrear}) cannot exceed total Students Graduated ({$graduated}).", [], null];
+        }
+
+        // Strictly re-calculate institutional metrics
+        $cleanedData['graduated_without_arrear'] = $graduated - $withArrear;
+        $cleanedData['students_with_backlogs']   = $strength - $graduated;
+        $cleanedData['graduation_index_pct']     = ($strength > 0) ? round(($graduated / $strength) * 100, 2) : 0.0;
+    } elseif ($metricKey === 'admission') {
+        if (($cleanedData['scholarship_category'] ?? '') === 'Other' && trim((string)($cleanedData['other_scholarship'] ?? '')) === '') {
+            return [false, "Specify Other Scholarship is required when Scholarship Category is Other.", [], null];
+        }
+        $studentName = trim((string)($cleanedData['student_name'] ?? ''));
+        $branch = trim((string)($cleanedData['branch'] ?? ''));
+        $admDate = trim((string)($cleanedData['admission_date'] ?? ''));
+        $editId = (int)($postData['edit_id'] ?? 0);
+
+        if ($studentName !== '' && $branch !== '' && $admDate !== '') {
+            $dupStmt = db()->prepare("SELECT id, data_json FROM generic_metric_records WHERE metric_key = 'admission' AND id != ?");
+            $dupStmt->execute([$editId]);
+            foreach ($dupStmt->fetchAll(PDO::FETCH_ASSOC) as $dRow) {
+                $dData = json_decode((string)$dRow['data_json'], true) ?: [];
+                if (strcasecmp(trim((string)($dData['student_name'] ?? '')), $studentName) === 0
+                    && strcasecmp(trim((string)($dData['branch'] ?? '')), $branch) === 0
+                    && trim((string)($dData['admission_date'] ?? '')) === $admDate) {
+                    return [false, "Duplicate Admission: A record for student '{$studentName}' in branch '{$branch}' on {$admDate} is already registered.", [], null];
+                }
+            }
+        }
+    } elseif ($metricKey === 'international_conference') {
+        $cTitle = trim((string)($cleanedData['conference_title'] ?? ''));
+        $cDate = trim((string)($cleanedData['conference_date'] ?? ''));
+        $editId = (int)($postData['edit_id'] ?? 0);
+
+        if ($cTitle !== '' && $cDate !== '') {
+            $dupStmt = db()->prepare("SELECT id, data_json FROM generic_metric_records WHERE metric_key = 'international_conference' AND id != ?");
+            $dupStmt->execute([$editId]);
+            foreach ($dupStmt->fetchAll(PDO::FETCH_ASSOC) as $dRow) {
+                $dData = json_decode((string)$dRow['data_json'], true) ?: [];
+                if (strcasecmp(trim((string)($dData['conference_title'] ?? '')), $cTitle) === 0
+                    && trim((string)($dData['conference_date'] ?? '')) === $cDate) {
+                    return [false, "Duplicate Conference: A record for '{$cTitle}' on {$cDate} already exists.", [], null];
+                }
+            }
+        }
+    } elseif ($metricKey === 'international_university_collab') {
+        $uName = trim((string)($cleanedData['university_name'] ?? ''));
+        $mDate = trim((string)($cleanedData['mou_signed_date'] ?? ''));
+        $editId = (int)($postData['edit_id'] ?? 0);
+
+        if ($uName !== '' && $mDate !== '') {
+            $dupStmt = db()->prepare("SELECT id, data_json FROM generic_metric_records WHERE metric_key = 'international_university_collab' AND id != ?");
+            $dupStmt->execute([$editId]);
+            foreach ($dupStmt->fetchAll(PDO::FETCH_ASSOC) as $dRow) {
+                $dData = json_decode((string)$dRow['data_json'], true) ?: [];
+                if (strcasecmp(trim((string)($dData['university_name'] ?? '')), $uName) === 0
+                    && trim((string)($dData['mou_signed_date'] ?? '')) === $mDate) {
+                    return [false, "Duplicate Collaboration: An MOU with '{$uName}' signed on {$mDate} already exists.", [], null];
+                }
             }
         }
     }
@@ -2232,22 +3474,67 @@ function generic_metric_record_submit(string $metricKey, array $user, string $ac
         return [false, $errMsg, null];
     }
 
+    $studentItems = $dataValues['__student_items'] ?? [];
+    unset($dataValues['__student_items']);
+
     $title = $dataValues['_title'] ?? ($metric['name'] . ' Entry #' . time());
     unset($dataValues['_title']);
 
     $json = json_encode($dataValues, JSON_UNESCAPED_UNICODE);
-    $dept = $user['department'] ?? 'General';
+    $dept = !empty($dataValues['department']) ? $dataValues['department'] : (!empty($dataValues['faculty_dept']) ? $dataValues['faculty_dept'] : (!empty($dataValues['branch']) ? $dataValues['branch'] : ($user['department'] ?? 'General')));
+    $recYear = !empty($dataValues['academic_year']) ? $dataValues['academic_year'] : (!empty($dataValues['implemented_year']) ? $dataValues['implemented_year'] : $academicYear);
     $userId = (int)$user['id'];
 
+    $editId = (int)($postData['edit_id'] ?? 0);
+    if ($editId > 0) {
+        $checkStmt = $pdo->prepare("SELECT `id`, `proof_file` FROM `generic_metric_records` WHERE `id` = ? AND (`user_id` = ? OR ? = 'Admin')");
+        $checkStmt->execute([$editId, $userId, $user['role'] ?? 'Faculty']);
+        $existing = $checkStmt->fetch(PDO::FETCH_ASSOC);
+        if ($existing) {
+            $finalProof = $proofPath ?: $existing['proof_file'];
+            $upStmt = $pdo->prepare("UPDATE `generic_metric_records` SET 
+                `title` = ?, `data_json` = ?, `proof_file` = ?, `academic_year` = ?, `department` = ?, `status` = 'Submitted', `submitted_at` = NOW()
+                WHERE `id` = ?");
+            $upStmt->execute([$title, $json, $finalProof, $recYear, $dept, $editId]);
+
+            if (!empty($studentItems)) {
+                $pdo->prepare("DELETE FROM `generic_metric_student_items` WHERE `record_id` = ?")->execute([$editId]);
+                $itemStmt = $pdo->prepare("INSERT INTO `generic_metric_student_items` (
+                    `record_id`, `metric_key`, `academic_year`, `department`,
+                    `reg_no`, `student_name`, `final_year_status`, `graduation_status`,
+                    `arrear_history`, `cgpa`, `data_json`
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+                foreach ($studentItems as $si) {
+                    $itemStmt->execute([
+                        $editId,
+                        $metricKey,
+                        $recYear,
+                        $dept,
+                        $si['reg_no'],
+                        $si['student_name'],
+                        $si['final_year_status'] ?? null,
+                        $si['graduation_status'] ?? null,
+                        $si['arrear_history'] ?? null,
+                        $si['cgpa'] ?? null,
+                        $si['data_json'] ?? null,
+                    ]);
+                }
+            }
+
+            return [true, "Record updated successfully.", $editId];
+        }
+    }
+
     $stmt = $pdo->prepare("INSERT INTO `generic_metric_records` (
-        `metric_key`, `academic_year`, `department`, `user_id`, `title`,
+        `metric_key`, `academic_year`, `department`, `user_id`, `created_by`, `title`,
         `data_json`, `proof_file`, `status`, `submitted_at`
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, 'Submitted', NOW())");
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Submitted', NOW())");
 
     $stmt->execute([
         $metricKey,
-        $academicYear,
+        $recYear,
         $dept,
+        $userId,
         $userId,
         $title,
         $json,
@@ -2255,6 +3542,29 @@ function generic_metric_record_submit(string $metricKey, array $user, string $ac
     ]);
 
     $recordId = (int)$pdo->lastInsertId();
+
+    if (!empty($studentItems)) {
+        $itemStmt = $pdo->prepare("INSERT INTO `generic_metric_student_items` (
+            `record_id`, `metric_key`, `academic_year`, `department`,
+            `reg_no`, `student_name`, `final_year_status`, `graduation_status`,
+            `arrear_history`, `cgpa`, `data_json`
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        foreach ($studentItems as $si) {
+            $itemStmt->execute([
+                $recordId,
+                $metricKey,
+                $recYear,
+                $dept,
+                $si['reg_no'],
+                $si['student_name'],
+                $si['final_year_status'] ?? null,
+                $si['graduation_status'] ?? null,
+                $si['arrear_history'] ?? null,
+                $si['cgpa'] ?? null,
+                $si['data_json'] ?? null,
+            ]);
+        }
+    }
 
     // Log in audit log if table exists
     try {

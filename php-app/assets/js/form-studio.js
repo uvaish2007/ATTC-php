@@ -44,11 +44,33 @@
     undoStack: [],
     redoStack: [],
     viewport: 'desktop', // 'desktop', 'tablet', 'mobile'
-    previewRole: 'Faculty' // 'Faculty', 'Coordinator', 'HoD', 'Principal'
+    previewRole: 'Faculty', // 'Faculty', 'Coordinator', 'HoD', 'Principal'
+    refixMode: {
+      active: false,
+      fromIdx: null
+    }
   };
 
   // Expose state for debugging/testing
   window.studioState = studioState;
+
+  function showStudioToast(type, msg) {
+    var existing = document.getElementById('studioToastFloating');
+    if (existing && existing.parentNode) {
+      existing.parentNode.removeChild(existing);
+    }
+    var t = document.createElement('div');
+    t.id = 'studioToastFloating';
+    t.className = 'studio-toast ' + (type || 'info');
+    t.style.cssText = 'position:fixed;bottom:24px;right:24px;background:#0F172A;color:#FFFFFF;padding:10px 18px;border-radius:8px;font-size:12.5px;font-weight:600;box-shadow:0 10px 25px rgba(0,0,0,0.25);z-index:9999;display:flex;align-items:center;gap:10px;animation:slideDownFade .2s ease;';
+    var icon = type === 'success' ? '✓' : (type === 'error' ? '⚠' : 'ℹ');
+    t.innerHTML = '<span style="color:' + (type === 'success' ? '#4ADE80' : (type === 'error' ? '#F87171' : '#60A5FA')) + ';font-size:14px;">' + icon + '</span><span>' + escapeHtml(msg) + '</span>';
+    document.body.appendChild(t);
+    setTimeout(function () {
+      if (t && t.parentNode) t.parentNode.removeChild(t);
+    }, 2800);
+  }
+  window.showToast = showStudioToast;
 
   // ---------------------------------------------------------------------------
   // 1. Initial Loading & Config Fetching
@@ -273,6 +295,23 @@
     } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
       e.preventDefault();
       saveDraft();
+    } else if ((e.altKey || (e.ctrlKey && e.shiftKey)) && typeof studioState.selectedIdx === 'number' && studioState.fields[studioState.selectedIdx]) {
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        moveFieldUp(studioState.selectedIdx, e.shiftKey);
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        moveFieldDown(studioState.selectedIdx, e.shiftKey);
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        moveFieldToTop(studioState.selectedIdx);
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        moveFieldToBottom(studioState.selectedIdx);
+      }
+    } else if (e.key === 'Escape' && studioState.refixMode && studioState.refixMode.active) {
+      e.preventDefault();
+      cancelRefixLocation();
     }
   });
 
@@ -298,6 +337,8 @@
       coordinator_visible: studioState.metric.coordinator_visible,
       hod_visible: studioState.metric.hod_visible,
       principal_visible: studioState.metric.principal_visible,
+      status: studioState.metric.status !== undefined ? studioState.metric.status : 1,
+      help_text: studioState.metric.help_text || '',
       proof_required: studioState.attachment.required ? 1 : 0
     }));
 
@@ -349,6 +390,8 @@
       coordinator_visible: studioState.metric.coordinator_visible,
       hod_visible: studioState.metric.hod_visible,
       principal_visible: studioState.metric.principal_visible,
+      status: studioState.metric.status !== undefined ? studioState.metric.status : 1,
+      help_text: studioState.metric.help_text || '',
       proof_required: studioState.attachment.required ? 1 : 0
     }));
 
@@ -410,9 +453,24 @@
       return;
     }
 
-    // Group fields by section (if configured)
-    var currentSection = null;
-    var currentSectionList = null;
+    // Refix Location interactive mode banner
+    if (studioState.refixMode && studioState.refixMode.active && studioState.fields[studioState.refixMode.fromIdx]) {
+      container.classList.add('refix-mode-active');
+      var rBanner = document.createElement('div');
+      rBanner.className = 'refix-mode-banner';
+      var rField = studioState.fields[studioState.refixMode.fromIdx];
+      rBanner.innerHTML = '<div style="display:flex;align-items:center;gap:10px;min-width:0;">' +
+        '<span style="font-size:18px;">📍</span>' +
+        '<div style="min-width:0;">' +
+        '<div style="font-weight:800;font-size:13px;">Refixing Location for: ' + escapeHtml(rField.label || 'Field') + ' (Currently Box #' + (studioState.refixMode.fromIdx + 1) + ')</div>' +
+        '<div style="font-size:11.5px;opacity:0.9;">Click any target box below to automatically place it in that position.</div>' +
+        '</div>' +
+        '</div>' +
+        '<button type="button" class="btn btn-sm" onclick="cancelRefixLocation()" style="background:#FFFFFF;color:#4338CA;border:none;font-weight:700;padding:6px 14px;border-radius:6px;cursor:pointer;white-space:nowrap;">Done / Exit</button>';
+      container.appendChild(rBanner);
+    } else {
+      container.classList.remove('refix-mode-active');
+    }
 
     studioState.fields.forEach(function (f, idx) {
       if (f.type === 'section_header') {
@@ -420,16 +478,36 @@
         secDiv.className = 'canvas-section-header' + (studioState.selectedIdx === idx ? ' active-selection' : '');
         secDiv.style.gridColumn = '1 / -1';
         secDiv.style.width = '100%';
-        secDiv.onclick = function (e) {
-          e.stopPropagation();
-          selectField(idx);
-        };
+        secDiv.dataset.index = idx;
+
+        if (studioState.refixMode && studioState.refixMode.active) {
+          if (idx === studioState.refixMode.fromIdx) {
+            secDiv.classList.add('refix-source-card');
+          } else {
+            secDiv.classList.add('refix-target-card');
+            secDiv.onclick = function (e) {
+              e.stopPropagation();
+              var from = studioState.refixMode.fromIdx;
+              studioState.refixMode.active = false;
+              studioState.refixMode.fromIdx = null;
+              moveField(from, idx);
+            };
+          }
+        } else {
+          secDiv.onclick = function (e) {
+            e.stopPropagation();
+            selectField(idx);
+          };
+        }
+
         secDiv.innerHTML = '<div style="display:flex;align-items:center;gap:8px;min-width:0;">' +
           '<span style="color:#FF4F01;font-size:16px;">📂</span>' +
           '<span class="section-title-text" style="word-break:break-word;">' + escapeHtml(f.label || 'New Section') + '</span>' +
           (f.help_text ? '<span style="font-size:11.5px;color:#64748B;font-weight:normal;margin-left:6px;word-break:break-word;">' + escapeHtml(f.help_text) + '</span>' : '') +
           '</div>' +
           '<div class="field-actions-toolbar">' +
+          '<button type="button" class="field-act-btn btn-act-move-up" title="Move in Upper" onclick="event.stopPropagation();moveFieldUp(' + idx + ');">↑</button>' +
+          '<button type="button" class="field-act-btn btn-act-move-down" title="Move Down" onclick="event.stopPropagation();moveFieldDown(' + idx + ');">↓</button>' +
           '<button type="button" class="field-act-btn delete-btn" title="Delete Section" onclick="event.stopPropagation();deleteField(' + idx + ');">&times;</button>' +
           '</div>';
         container.appendChild(secDiv);
@@ -603,6 +681,30 @@
     card.draggable = true;
     card.dataset.index = idx;
 
+    // Refix mode handling
+    var isRefixMode = !!(studioState.refixMode && studioState.refixMode.active);
+    var isRefixSource = (isRefixMode && studioState.refixMode.fromIdx === idx);
+
+    if (isRefixMode) {
+      if (isRefixSource) {
+        card.classList.add('refix-source-card');
+      } else {
+        card.classList.add('refix-target-card');
+        card.onclick = function (e) {
+          e.stopPropagation();
+          var from = studioState.refixMode.fromIdx;
+          studioState.refixMode.active = false;
+          studioState.refixMode.fromIdx = null;
+          moveField(from, idx);
+        };
+      }
+    } else {
+      card.onclick = function (e) {
+        e.stopPropagation();
+        selectField(idx);
+      };
+    }
+
     // Drag-and-drop reordering listeners with visible glowing insertion indicators
     card.addEventListener('dragstart', function (e) {
       if (e.dataTransfer) {
@@ -627,7 +729,9 @@
       e.preventDefault();
       var rect = card.getBoundingClientRect();
       var relY = e.clientY - rect.top;
-      if (relY < rect.height / 2) {
+      var relX = e.clientX - rect.left;
+      var isBefore = (relY < rect.height * 0.45) || (relY <= rect.height * 0.7 && relX < rect.width * 0.5);
+      if (isBefore) {
         card.classList.add('drag-insert-before');
         card.classList.remove('drag-insert-after');
       } else {
@@ -653,24 +757,28 @@
 
       var rect = card.getBoundingClientRect();
       var relY = e.clientY - rect.top;
-      var targetIdx = (relY < rect.height / 2) ? idx : (idx + 1);
+      var relX = e.clientX - rect.left;
+      var isBefore = (relY < rect.height * 0.45) || (relY <= rect.height * 0.7 && relX < rect.width * 0.5);
 
       if (payload && payload.source === 'canvas') {
         var fromIdx = parseInt(payload.index, 10);
         if (isNaN(fromIdx) || fromIdx === idx) return;
-        var toIdx = targetIdx;
-        if (fromIdx < toIdx) toIdx--;
-        moveField(fromIdx, toIdx);
+
+        var toIdx = idx;
+        if (fromIdx < idx) {
+          toIdx = isBefore ? (idx - 1) : idx;
+        } else {
+          toIdx = isBefore ? idx : (idx + 1);
+        }
+        toIdx = Math.max(0, Math.min(studioState.fields.length - 1, toIdx));
+        if (toIdx !== fromIdx) {
+          moveField(fromIdx, toIdx);
+        }
       } else if (payload && (payload.type || typeof payload === 'string')) {
         var t = payload.type || payload;
-        addFieldFromPalette(t, targetIdx);
+        var insertIdx = isBefore ? idx : (idx + 1);
+        addFieldFromPalette(t, insertIdx);
       }
-    });
-
-    // Selection on click
-    card.addEventListener('click', function (e) {
-      e.stopPropagation();
-      selectField(idx);
     });
 
     // Card Header
@@ -680,19 +788,28 @@
     var headerLeft = document.createElement('div');
     headerLeft.className = 'field-card-header-left';
     headerLeft.innerHTML = '<span class="field-drag-grip" title="Drag to reorder position on canvas">⋮⋮</span>' +
-      '<span class="field-label-preview" title="' + escapeHtml(f.label || '') + '">' + escapeHtml(f.label || 'Untitled Field') + '</span>' +
+      '<span class="field-label-preview" title="Click to select · Double-click to rename label directly" ondblclick="enableInlineLabelEdit(event, ' + idx + ', this)">' + escapeHtml(f.label || 'Untitled Field') + '</span>' +
       (f.required ? '<span class="field-req-mark" title="Required field">*</span>' : '') +
       '<span class="field-span-pill" title="Grid column span">' + span + '/12</span>' +
       (f.readonly || f.read_only ? '<span class="field-mini-pill" title="Read-Only / Computed">🔒</span>' : '') +
       (f.conditional && f.conditional.field ? '<span class="field-mini-pill fx" title="Conditional logic">fx</span>' : '') +
       (f.protected ? '<span class="field-mini-pill protected" title="Core Institutional Field">★</span>' : '');
 
+    if (isRefixMode && !isRefixSource) {
+      var badge = document.createElement('span');
+      badge.className = 'refix-target-badge ' + (idx < studioState.refixMode.fromIdx ? 'badge-upper' : 'badge-down');
+      badge.textContent = idx < studioState.refixMode.fromIdx ? ('↑ Move here in upper (#' + (idx + 1) + ')') : ('↓ Move here down (#' + (idx + 1) + ')');
+      headerLeft.appendChild(badge);
+    }
+
     var headerRight = document.createElement('div');
     headerRight.className = 'field-actions-toolbar';
     headerRight.innerHTML =
       '<button type="button" class="field-act-btn btn-width-toggle" title="Click to cycle width (25% → 33% → 50% → 67% → 75% → 100%)" onclick="event.stopPropagation();toggleFieldWidth(' + idx + ');">' + Math.round((span/12)*100) + '%</button>' +
-      '<button type="button" class="field-act-btn" title="Move Left / Up" onclick="event.stopPropagation();moveFieldUp(' + idx + ');">↑</button>' +
-      '<button type="button" class="field-act-btn" title="Move Right / Down" onclick="event.stopPropagation();moveFieldDown(' + idx + ');">↓</button>' +
+      '<button type="button" class="field-act-btn btn-act-move-up" title="Move in Upper (Shift+Click for 1 Row Up)" onclick="event.stopPropagation();moveFieldUp(' + idx + ', event.shiftKey);">↑</button>' +
+      '<button type="button" class="field-act-btn btn-act-move-down" title="Move Down (Shift+Click for 1 Row Down)" onclick="event.stopPropagation();moveFieldDown(' + idx + ', event.shiftKey);">↓</button>' +
+      '<button type="button" class="field-act-btn btn-act-refix" title="Refix location / choose new position" onclick="event.stopPropagation();startRefixLocation(' + idx + ');">📍</button>' +
+      '<button type="button" class="field-act-btn btn-act-edit" title="Quick Edit Field Label &amp; Settings" onclick="event.stopPropagation();quickEditField(' + idx + ');">✎</button>' +
       '<button type="button" class="field-act-btn" title="Duplicate Field" onclick="event.stopPropagation();duplicateField(' + idx + ');">⧉</button>' +
       '<button type="button" class="field-act-btn delete-btn" title="Delete Field" onclick="event.stopPropagation();deleteField(' + idx + ');">🗑</button>';
 
@@ -745,26 +862,53 @@
       case 'select':
         var opts = resolveFieldOptions(f);
         var optHtml = '<option selected>' + escapeHtml(f.placeholder || ('Select ' + f.label + '...')) + '</option>';
+        var hasOtherOpt = false;
         opts.forEach(function (opt) {
           var lbl = typeof opt === 'object' ? (opt.label || opt.value) : opt;
+          var val = typeof opt === 'object' ? (opt.value || lbl) : opt;
+          var vLow = String(val).toLowerCase().trim();
+          var lLow = String(lbl).toLowerCase().trim();
+          if (vLow === 'other' || vLow === 'others' || lLow === 'other' || lLow === 'others') {
+            hasOtherOpt = true;
+          }
           optHtml += '<option disabled>' + escapeHtml(lbl) + '</option>';
         });
-        return '<select class="select realistic-canvas-input" disabled style="' + roStyle + 'font-size:12.5px;opacity:1;cursor:default;">' + optHtml + '</select>';
+        var selectMockup = '<select class="select realistic-canvas-input" disabled style="' + roStyle + 'font-size:12.5px;opacity:1;cursor:default;">' + optHtml + '</select>';
+        if (hasOtherOpt) {
+          selectMockup += '<div style="margin-top:6px;display:flex;align-items:center;gap:6px;font-size:11px;color:#64748B;">' +
+            '<span style="color:#2563EB;font-weight:700;">↳</span> ' +
+            '<input class="input" style="height:28px;font-size:11px;background:#F8FAFC;border:1px dashed #CBD5E1;width:100%;color:#64748B;cursor:default;" placeholder="' + escapeHtml(f.label) + ' (Please specify) — auto text on Other" disabled>' +
+            '</div>';
+        }
+        return selectMockup;
 
       case 'radio':
       case 'checkbox':
       case 'yes_no':
         var rOpts = resolveFieldOptions(f);
         if (rOpts.length === 0) rOpts = ['Option 1', 'Option 2'];
+        var hasOtherRadio = false;
         var rHtml = '<div style="display:flex;flex-wrap:wrap;gap:12px;padding:4px 0;">';
         rOpts.forEach(function (opt, i) {
           var lbl = typeof opt === 'object' ? (opt.label || opt.value) : opt;
+          var val = typeof opt === 'object' ? (opt.value || lbl) : opt;
+          var vLow = String(val).toLowerCase().trim();
+          var lLow = String(lbl).toLowerCase().trim();
+          if (vLow === 'other' || vLow === 'others' || lLow === 'other' || lLow === 'others') {
+            hasOtherRadio = true;
+          }
           rHtml += '<label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#334155;cursor:default;">' +
             '<input type="' + (f.type === 'checkbox' ? 'checkbox' : 'radio') + '" disabled ' + (i === 0 ? 'checked' : '') + '> ' +
             '<span>' + escapeHtml(lbl) + '</span>' +
             '</label>';
         });
         rHtml += '</div>';
+        if (hasOtherRadio && f.type === 'radio') {
+          rHtml += '<div style="margin-top:4px;display:flex;align-items:center;gap:6px;font-size:11px;color:#64748B;">' +
+            '<span style="color:#2563EB;font-weight:700;">↳</span> ' +
+            '<input class="input" style="height:28px;font-size:11px;background:#F8FAFC;border:1px dashed #CBD5E1;width:100%;color:#64748B;cursor:default;" placeholder="' + escapeHtml(f.label) + ' (Please specify) — auto text on Other" disabled>' +
+            '</div>';
+        }
         return rHtml;
 
       case 'file':
@@ -806,6 +950,27 @@
       case 'datetime':
         return '<input type="datetime-local" class="input realistic-canvas-input" readonly style="' + roStyle + 'font-size:12.5px;">';
 
+      case 'calculated':
+        return '<div style="position:relative;"><input type="text" class="input realistic-canvas-input" placeholder="' + escapeHtml(f.placeholder || 'Calculated automatically') + '" readonly style="' + roStyle + 'font-size:12.5px;padding-right:85px;"><span style="position:absolute;right:8px;top:50%;transform:translateY(-50%);font-size:10.5px;font-weight:700;color:#2563EB;background:#EFF6FF;padding:2px 6px;border-radius:4px;border:1px solid #BFDBFE;">fx formula</span></div>';
+
+      case 'repeated_group':
+        return '<div style="background:#F8FAFC;border:1.5px dashed #CBD5E1;border-radius:6px;padding:10px 12px;font-size:11.5px;color:#475569;"><div style="font-weight:700;color:#1E293B;margin-bottom:2px;">Dynamic Repeated Sub-Group</div><div>Driven by count field: <code style="color:#2563EB;">' + escapeHtml(f.driven_by || 'count_field') + '</code></div></div>';
+
+      case 'bulk_student_list':
+        return '<div style="background:#F0FDF4;border:1.5px dashed #86EFAC;border-radius:6px;padding:10px 12px;display:flex;align-items:center;gap:10px;"><div style="font-size:18px;">📊</div><div><div style="font-weight:700;font-size:12px;color:#166534;">Bulk Student List Import / Attachment</div><div style="font-size:11px;color:#15803D;">Supports Excel (.xlsx) / CSV student list with CGPA and validation</div></div></div>';
+
+      case 'faculty_select':
+        return '<select class="select realistic-canvas-input" disabled style="' + roStyle + 'font-size:12.5px;"><option selected>Select Faculty Member (Auto-fills ' + escapeHtml(f.target_dept_field || 'Department') + ')...</option></select>';
+
+      case 'academic_dept':
+        return '<select class="select realistic-canvas-input" disabled style="' + roStyle + 'font-size:12.5px;"><option selected>Select Department...</option></select>';
+
+      case 'academic_year':
+        return '<select class="select realistic-canvas-input" disabled style="' + roStyle + 'font-size:12.5px;"><option selected>Select Academic Year (2025-26)...</option></select>';
+
+      case 'percentage':
+        return '<div style="position:relative;"><input type="number" min="0" max="100" class="input realistic-canvas-input" placeholder="' + escapeHtml(f.placeholder || '0.00%') + '" readonly style="' + roStyle + 'font-size:12.5px;padding-right:30px;"><span style="position:absolute;right:10px;top:50%;transform:translateY(-50%);font-weight:700;color:#64748B;">%</span></div>';
+
       default:
         var inputType = (f.type === 'integer' || f.type === 'decimal') ? 'number' : (f.type === 'email' ? 'email' : (f.type === 'tel' ? 'tel' : (f.type === 'url' ? 'url' : 'text')));
         return '<input type="' + inputType + '" class="input realistic-canvas-input" placeholder="' + escapeHtml(f.placeholder || ('Enter ' + f.label + '...')) + '" readonly style="' + roStyle + 'font-size:12.5px;">';
@@ -825,9 +990,9 @@
     }
     clearSelectionStyles();
 
-    var cards = document.querySelectorAll('.canvas-field-card');
-    if (typeof studioState.selectedIdx === 'number' && cards[studioState.selectedIdx]) {
-      cards[studioState.selectedIdx].classList.add('active-field');
+    if (typeof studioState.selectedIdx === 'number') {
+      var selCard = document.querySelector('.canvas-field-card[data-index="' + studioState.selectedIdx + '"], .canvas-section-header[data-index="' + studioState.selectedIdx + '"]');
+      if (selCard) selCard.classList.add('active-field');
     }
 
     switchRightTab('inspector');
@@ -891,8 +1056,11 @@
     var wrap = document.createElement('div');
     wrap.style.cssText = 'display:flex;flex-direction:column;gap:14px;';
 
+    var total = studioState.fields.length;
+    var gridPos = getGridPositions();
+    var curPos = gridPos[idx] || { row: 1, colStart: 1, span: getFieldSpan(f) };
+
     // Header with Type & Key
-    var isFull = (f.width === 'full' || f.col_span === 2);
     var head = document.createElement('div');
     head.style.cssText = 'display:flex;align-items:center;justify-content:space-between;padding-bottom:10px;border-bottom:1px solid #E2E8F0;';
     head.innerHTML = '<div>' +
@@ -902,7 +1070,93 @@
       '<span class="badge badge-neutral" style="text-transform:uppercase;">' + escapeHtml(f.type) + '</span>';
     wrap.appendChild(head);
 
-    // Section: Grid Layout, Dimensions & Free Positioning
+    // 1. TOP SECTION: Field Identity & Content (Easy Editing without scrolling)
+    var secBasic = document.createElement('div');
+    secBasic.className = 'prop-section';
+    secBasic.innerHTML =
+      '<div class="prop-section-title" style="display:flex;align-items:center;justify-content:space-between;">' +
+      '<span>Field Identity &amp; Content</span>' +
+      '<span style="font-size:11px;font-weight:normal;color:#64748B;">Quick Edit</span>' +
+      '</div>' +
+      '<div class="prop-field-group"><label class="prop-label">Field Label</label>' +
+      '<input type="text" id="propFieldLabelInput" class="prop-input" value="' + escapeHtml(f.label || '') + '" oninput="updateFieldProperty(' + idx + ', \'label\', this.value)" style="font-weight:700;color:var(--studio-navy);font-size:13px;"></div>' +
+      '<div class="prop-field-group"><label class="prop-label">Field Key / Slug</label>' +
+      '<input type="text" class="prop-input" value="' + escapeHtml(f.key || '') + '" oninput="updateFieldProperty(' + idx + ', \'key\', this.value)" style="font-family:monospace;font-size:11.5px;"></div>' +
+      '<div style="display:flex;align-items:center;justify-content:space-between;margin:8px 0;padding:6px 0;border-top:1px solid #F1F5F9;border-bottom:1px solid #F1F5F9;">' +
+      '<div>' +
+      '<span style="font-size:12px;font-weight:700;color:var(--studio-navy);">Required Field</span>' +
+      '<div style="font-size:10.5px;color:#64748B;">Respondent must fill this field</div>' +
+      '</div>' +
+      '<input type="checkbox" ' + (f.required ? 'checked' : '') + ' onchange="updateFieldProperty(' + idx + ', \'required\', this.checked)">' +
+      '</div>' +
+      '<div class="prop-field-group"><label class="prop-label">Placeholder Text</label>' +
+      '<input type="text" class="prop-input" value="' + escapeHtml(f.placeholder || '') + '" oninput="updateFieldProperty(' + idx + ', \'placeholder\', this.value)"></div>' +
+      '<div class="prop-field-group"><label class="prop-label">Help / Instructions</label>' +
+      '<input type="text" class="prop-input" value="' + escapeHtml(f.help_text || '') + '" oninput="updateFieldProperty(' + idx + ', \'help_text\', this.value)"></div>';
+    wrap.appendChild(secBasic);
+
+    // 2. PROMINENT SECTION: Box Location & Reorder (Refix Position)
+    var secLocation = document.createElement('div');
+    secLocation.className = 'studio-location-reorder-box';
+
+    var refixOptionsHtml = '';
+    studioState.fields.forEach(function (otherF, posIdx) {
+      var isCurrent = (posIdx === idx);
+      var oPos = gridPos[posIdx] || { row: 1 };
+      var oLabel = escapeHtml(otherF.label || ('Box #' + (posIdx + 1)));
+      var suffix = isCurrent ? ' (Current Position)' : (posIdx < idx ? ' [Upper · Row ' + oPos.row + ']' : ' [Down · Row ' + oPos.row + ']');
+      refixOptionsHtml += '<option value="' + posIdx + '" ' + (isCurrent ? 'selected' : '') + '>' +
+        (posIdx + 1) + '. ' + oLabel + suffix +
+        '</option>';
+    });
+
+    secLocation.innerHTML =
+      '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">' +
+      '<div class="prop-section-title" style="margin:0;display:flex;align-items:center;gap:6px;font-size:12px;font-weight:800;color:var(--studio-navy);">' +
+      '<span style="color:#FF4F01;">📍</span> Box Location &amp; Reorder' +
+      '</div>' +
+      '<span class="badge" style="background:#FFF7ED;color:#FF4F01;border:1px solid #FFEDD5;font-weight:700;font-size:11px;">' +
+      'Box #' + (idx + 1) + ' of ' + total + ' · Row ' + curPos.row +
+      '</span>' +
+      '</div>' +
+
+      '<div class="prop-field-group" style="margin-bottom:10px;">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">' +
+      '<label class="prop-label" style="margin:0;font-size:11px;font-weight:700;color:#334155;">Refix Location (Move to Position):</label>' +
+      '<span style="font-size:10px;color:#64748B;">Auto-moves instantly</span>' +
+      '</div>' +
+      '<select class="select studio-refix-select" onchange="refixFieldPosition(' + idx + ', this.value)" style="width:100%;font-size:12px;font-weight:600;border:1px solid #CBD5E1;background:#FFFFFF;">' +
+      refixOptionsHtml +
+      '</select>' +
+      '</div>' +
+
+      '<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:8px;">' +
+      '<button type="button" class="btn btn-sm studio-btn-move" onclick="moveFieldUp(' + idx + ')" ' + (idx === 0 ? 'disabled' : '') + ' style="display:flex;align-items:center;justify-content:center;gap:4px;font-weight:700;font-size:11.5px;background:#F8FAFC;border:1px solid #CBD5E1;">' +
+      '<span>↑</span> Move in Upper' +
+      '</button>' +
+      '<button type="button" class="btn btn-sm studio-btn-move" onclick="moveFieldDown(' + idx + ')" ' + (idx >= total - 1 ? 'disabled' : '') + ' style="display:flex;align-items:center;justify-content:center;gap:4px;font-weight:700;font-size:11.5px;background:#F8FAFC;border:1px solid #CBD5E1;">' +
+      '<span>↓</span> Move Down' +
+      '</button>' +
+      '<button type="button" class="btn btn-sm studio-btn-move" onclick="moveFieldRowUp(' + idx + ')" ' + (curPos.row <= 1 ? 'disabled' : '') + ' title="Move 1 row directly above in grid" style="display:flex;align-items:center;justify-content:center;gap:4px;font-size:11px;background:#FFFFFF;border:1px solid #E2E8F0;">' +
+      '<span>▲</span> 1 Row Up' +
+      '</button>' +
+      '<button type="button" class="btn btn-sm studio-btn-move" onclick="moveFieldRowDown(' + idx + ')" style="display:flex;align-items:center;justify-content:center;gap:4px;font-size:11px;background:#FFFFFF;border:1px solid #E2E8F0;" title="Move 1 row directly below in grid">' +
+      '<span>▼</span> 1 Row Down' +
+      '</button>' +
+      '<button type="button" class="btn btn-sm studio-btn-move" onclick="moveFieldToTop(' + idx + ')" ' + (idx === 0 ? 'disabled' : '') + ' style="display:flex;align-items:center;justify-content:center;gap:4px;font-size:11px;background:#FFFFFF;border:1px solid #E2E8F0;">' +
+      '<span>⤒</span> Move to Top' +
+      '</button>' +
+      '<button type="button" class="btn btn-sm studio-btn-move" onclick="moveFieldToBottom(' + idx + ')" ' + (idx >= total - 1 ? 'disabled' : '') + ' style="display:flex;align-items:center;justify-content:center;gap:4px;font-size:11px;background:#FFFFFF;border:1px solid #E2E8F0;">' +
+      '<span>⤓</span> Move to Bottom' +
+      '</button>' +
+      '</div>' +
+
+      '<button type="button" class="btn btn-sm btn-outline studio-btn-interactive-refix" onclick="startRefixLocation(' + idx + ')" style="width:100%;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:6px;border-color:#4338CA;color:#4338CA;background:#EEF2FF;">' +
+      '<span>🎯</span> Click Any Target Box on Canvas to Refix' +
+      '</button>';
+    wrap.appendChild(secLocation);
+
+    // 3. Grid Layout, Dimensions & Free Positioning
     var secLayout = document.createElement('div');
     secLayout.className = 'prop-section';
     var curSpan = getFieldSpan(f);
@@ -1015,28 +1269,67 @@
 
     wrap.appendChild(secLayout);
 
-    // Basic Settings
-    var secBasic = document.createElement('div');
-    secBasic.className = 'prop-section';
-    secBasic.innerHTML =
-      '<div class="prop-section-title">General Settings</div>' +
-      '<div class="prop-field-group"><label class="prop-label">Field Label</label>' +
-      '<input type="text" class="prop-input" value="' + escapeHtml(f.label || '') + '" oninput="updateFieldProperty(' + idx + ', \'label\', this.value)"></div>' +
-      '<div class="prop-field-group"><label class="prop-label">Field Key / Slug</label>' +
-      '<input type="text" class="prop-input" value="' + escapeHtml(f.key || '') + '" oninput="updateFieldProperty(' + idx + ', \'key\', this.value)"></div>' +
-      '<div class="prop-field-group"><label class="prop-label">Placeholder Text</label>' +
-      '<input type="text" class="prop-input" value="' + escapeHtml(f.placeholder || '') + '" oninput="updateFieldProperty(' + idx + ', \'placeholder\', this.value)"></div>' +
-      '<div class="prop-field-group"><label class="prop-label">Help / Instructions</label>' +
-      '<input type="text" class="prop-input" value="' + escapeHtml(f.help_text || '') + '" oninput="updateFieldProperty(' + idx + ', \'help_text\', this.value)"></div>' +
-      '<div style="display:flex;align-items:center;justify-content:space-between;margin-top:6px;">' +
-      '<span style="font-size:12px;font-weight:700;color:var(--studio-navy);">Required Field</span>' +
-      '<input type="checkbox" ' + (f.required ? 'checked' : '') + ' onchange="updateFieldProperty(' + idx + ', \'required\', this.checked)">' +
-      '</div>';
-    wrap.appendChild(secBasic);
-
     // Choice Options (if applicable)
     if (['select', 'radio', 'checkbox', 'multiselect'].indexOf(f.type) !== -1) {
       wrap.appendChild(createOptionsManager(f, idx));
+    }
+
+    // Formula Editor (for calculated fields)
+    if (f.type === 'calculated') {
+      var secFormula = document.createElement('div');
+      secFormula.className = 'prop-section';
+      secFormula.innerHTML =
+        '<div class="prop-section-title">Calculation Formula</div>' +
+        '<div class="prop-field-group">' +
+        '<label class="prop-label">Formula Expression</label>' +
+        '<input type="text" class="input" value="' + escapeHtml(f.formula || '') + '" oninput="updateFieldProperty(' + idx + ', \'formula\', this.value)" placeholder="e.g. {students_graduated} - {graduated_with_arrear}">' +
+        '<div style="font-size:10.5px;color:#64748B;margin-top:4px;">Reference field keys in curly brackets e.g. <code>{students_graduated}</code>. Automatically calculated in browser and re-verified on server.</div>' +
+        '</div>';
+      wrap.appendChild(secFormula);
+    }
+
+    // Repeated Group Configuration
+    if (f.type === 'repeated_group') {
+      var secRep = document.createElement('div');
+      secRep.className = 'prop-section';
+      secRep.innerHTML =
+        '<div class="prop-section-title">Dynamic Repeated Group</div>' +
+        '<div class="prop-field-group">' +
+        '<label class="prop-label">Count Controller Field Key</label>' +
+        '<input type="text" class="input" value="' + escapeHtml(f.driven_by || '') + '" oninput="updateFieldProperty(' + idx + ', \'driven_by\', this.value)" placeholder="e.g. expert_committee_count">' +
+        '<div style="font-size:10.5px;color:#64748B;margin-top:4px;">Key of the integer count field that dynamically controls row count.</div>' +
+        '</div>';
+      wrap.appendChild(secRep);
+    }
+
+    // Faculty Directory Auto-Dept Sync
+    if (f.type === 'faculty_select') {
+      var secFac = document.createElement('div');
+      secFac.className = 'prop-section';
+      secFac.innerHTML =
+        '<div class="prop-section-title">Faculty Auto-Department Sync</div>' +
+        '<div class="prop-field-group">' +
+        '<label class="prop-label">Target Department Field Key</label>' +
+        '<input type="text" class="input" value="' + escapeHtml(f.target_dept_field || 'faculty_dept') + '" oninput="updateFieldProperty(' + idx + ', \'target_dept_field\', this.value)" placeholder="faculty_dept">' +
+        '<div style="font-size:10.5px;color:#64748B;margin-top:4px;">Target field key populated with the selected faculty member\'s department.</div>' +
+        '</div>';
+      wrap.appendChild(secFac);
+    }
+
+    // Bulk Student List Template
+    if (f.type === 'bulk_student_list') {
+      var secBulk = document.createElement('div');
+      secBulk.className = 'prop-section';
+      secBulk.innerHTML =
+        '<div class="prop-section-title">Bulk Student List Template</div>' +
+        '<div class="prop-field-group">' +
+        '<label class="prop-label">Template Schema</label>' +
+        '<select class="select" onchange="updateFieldProperty(' + idx + ', \'bulk_template\', this.value)">' +
+        '<option value="graduation_index" ' + (f.bulk_template === 'graduation_index' ? 'selected' : '') + '>Graduation Index Template (with CGPA)</option>' +
+        '<option value="foreign_language" ' + (f.bulk_template === 'foreign_language' ? 'selected' : '') + '>Foreign Language Template (Student List)</option>' +
+        '</select>' +
+        '</div>';
+      wrap.appendChild(secBulk);
     }
 
     // Role Editability Permissions
@@ -1089,7 +1382,10 @@
           '</div>';
       });
       html += '</div>' +
-        '<button type="button" class="btn btn-sm btn-outline btn-block" onclick="addCustomOption(' + idx + ')" style="font-size:11px;margin-top:6px;">+ Add Choice Option</button>';
+        '<div style="display:flex;gap:6px;margin-top:6px;">' +
+        '<button type="button" class="btn btn-sm btn-outline" onclick="addCustomOption(' + idx + ')" style="font-size:11px;flex:1;">+ Add Choice Option</button>' +
+        '<button type="button" class="btn btn-sm btn-outline" onclick="addOtherOption(' + idx + ')" style="font-size:11px;color:#2563EB;border-color:#93C5FD;background:#EFF6FF;" title="Add an Other choice that automatically reveals a text field for faculty">+ Add \'Other\'</button>' +
+        '</div>';
     }
 
     sec.innerHTML = html;
@@ -1372,6 +1668,9 @@
     }
 
     if (f.type === 'select') {
+      var wrap = document.createElement('div');
+      wrap.style.cssText = 'width:100%;';
+
       var sel = document.createElement('select');
       sel.className = 'select';
       sel.name = f.key;
@@ -1379,28 +1678,85 @@
       sel.innerHTML = '<option value="">' + escapeHtml(f.placeholder || 'Select option...') + '</option>';
 
       var options = resolveFieldOptions(f);
+      var hasOther = false;
       options.forEach(function (opt) {
         var val = typeof opt === 'object' ? (opt.value || '') : opt;
         var lbl = typeof opt === 'object' ? (opt.label || val) : opt;
+        var vLow = String(val).toLowerCase().trim();
+        var lLow = String(lbl).toLowerCase().trim();
+        if (vLow === 'other' || vLow === 'others' || lLow === 'other' || lLow === 'others') {
+          hasOther = true;
+        }
         sel.innerHTML += '<option value="' + escapeHtml(val) + '">' + escapeHtml(lbl) + '</option>';
       });
-      return sel;
+      wrap.appendChild(sel);
+
+      if (hasOther) {
+        var otherWrap = document.createElement('div');
+        otherWrap.style.cssText = 'display:none;margin-top:6px;';
+        otherWrap.innerHTML = '<label style="font-size:11px;font-weight:600;color:#475569;display:block;margin-bottom:2px;">' + escapeHtml(f.label) + ' (Please specify)' + (f.required ? ' <span style="color:#DC2626;">*</span>' : '') + '</label>' +
+          '<input type="text" class="input" style="height:32px;font-size:12px;" placeholder="Please specify ' + escapeHtml(f.label) + '..." ' + (isDisabled ? 'disabled' : '') + '>';
+        wrap.appendChild(otherWrap);
+
+        sel.addEventListener('change', function () {
+          var v = (sel.value || '').toLowerCase().trim();
+          var isOther = (v === 'other' || v === 'others');
+          otherWrap.style.display = isOther ? 'block' : 'none';
+          if (isOther && !isDisabled) {
+            var inp = otherWrap.querySelector('input');
+            if (inp) inp.focus();
+          }
+        });
+      }
+
+      return wrap;
     }
 
     if (f.type === 'radio' || f.type === 'checkbox') {
+      var wrap = document.createElement('div');
+      wrap.style.cssText = 'width:100%;';
+
       var group = document.createElement('div');
       group.style.cssText = 'display:flex;flex-wrap:wrap;gap:10px;margin-top:2px;';
       var opts = resolveFieldOptions(f);
       if (opts.length === 0) opts = ['Yes', 'No'];
 
+      var hasOtherRadio = false;
       opts.forEach(function (opt) {
         var val = typeof opt === 'object' ? (opt.value || '') : opt;
         var lbl = typeof opt === 'object' ? (opt.label || val) : opt;
+        var vLow = String(val).toLowerCase().trim();
+        var lLow = String(lbl).toLowerCase().trim();
+        if (vLow === 'other' || vLow === 'others' || lLow === 'other' || lLow === 'others') {
+          hasOtherRadio = true;
+        }
         group.innerHTML += '<label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;cursor:pointer;">' +
           '<input type="' + (f.type === 'radio' ? 'radio' : 'checkbox') + '" name="' + escapeHtml(f.key) + '" value="' + escapeHtml(val) + '" ' + disabledAttr + '> ' +
           '<span>' + escapeHtml(lbl) + '</span></label>';
       });
-      return group;
+      wrap.appendChild(group);
+
+      if (hasOtherRadio && f.type === 'radio') {
+        var otherWrap = document.createElement('div');
+        otherWrap.style.cssText = 'display:none;margin-top:6px;';
+        otherWrap.innerHTML = '<label style="font-size:11px;font-weight:600;color:#475569;display:block;margin-bottom:2px;">' + escapeHtml(f.label) + ' (Please specify)' + (f.required ? ' <span style="color:#DC2626;">*</span>' : '') + '</label>' +
+          '<input type="text" class="input" style="height:32px;font-size:12px;" placeholder="Please specify ' + escapeHtml(f.label) + '..." ' + (isDisabled ? 'disabled' : '') + '>';
+        wrap.appendChild(otherWrap);
+
+        group.querySelectorAll('input[type="radio"]').forEach(function (r) {
+          r.addEventListener('change', function () {
+            var v = (this.value || '').toLowerCase().trim();
+            var isOther = (v === 'other' || v === 'others');
+            otherWrap.style.display = isOther ? 'block' : 'none';
+            if (isOther && !isDisabled) {
+              var inp = otherWrap.querySelector('input');
+              if (inp) inp.focus();
+            }
+          });
+        });
+      }
+
+      return wrap;
     }
 
     var inp = document.createElement('input');
@@ -1927,8 +2283,24 @@
       options_mode: 'custom'
     };
 
-    if (type === 'readonly') {
+    if (type === 'readonly' || type === 'calculated') {
       newField.readonly = true;
+    }
+    if (type === 'calculated') {
+      newField.formula = '';
+    }
+    if (type === 'repeated_group') {
+      newField.driven_by = '';
+      newField.col_span = 12;
+      newField.width = 'full';
+    }
+    if (type === 'faculty_select') {
+      newField.target_dept_field = 'faculty_dept';
+    }
+    if (type === 'bulk_student_list') {
+      newField.bulk_template = 'graduation_index';
+      newField.col_span = 12;
+      newField.width = 'full';
     }
 
     if (typeof atIndex === 'number' && atIndex >= 0 && atIndex <= studioState.fields.length) {
@@ -1944,25 +2316,282 @@
     markDirty();
   }
 
+  // ---------------------------------------------------------------------------
+  // Grid Positions & Smart Movement Calculations
+  // ---------------------------------------------------------------------------
+  function getGridPositions() {
+    var row = 1;
+    var col = 1; // 1 to 12
+    var positions = [];
+
+    studioState.fields.forEach(function (f, i) {
+      if (f.type === 'section_header') {
+        if (col > 1) { row++; col = 1; }
+        positions.push({
+          index: i,
+          row: row,
+          colStart: 1,
+          span: 12,
+          isSection: true,
+          label: f.label || 'Section Header'
+        });
+        row++;
+        col = 1;
+        return;
+      }
+
+      var span = getFieldSpan(f);
+      if (col > 1 && (col + span - 1) > 12) {
+        row++;
+        col = 1;
+      }
+
+      var colStart = col;
+      if (f.offset && parseInt(f.offset, 10) > 0) {
+        colStart = Math.min(12, colStart + parseInt(f.offset, 10));
+      }
+
+      positions.push({
+        index: i,
+        row: row,
+        colStart: colStart,
+        span: span,
+        isSection: false,
+        label: f.label || ('Box #' + (i + 1))
+      });
+
+      col += span;
+      if (col > 12) {
+        row++;
+        col = 1;
+      }
+    });
+
+    return positions;
+  }
+
   function moveField(fromIdx, toIdx) {
+    fromIdx = parseInt(fromIdx, 10);
+    toIdx = parseInt(toIdx, 10);
+    if (isNaN(fromIdx) || isNaN(toIdx)) return;
     if (fromIdx < 0 || fromIdx >= studioState.fields.length) return;
     if (toIdx < 0 || toIdx >= studioState.fields.length) return;
+    if (fromIdx === toIdx) return;
 
     recordState();
     var moved = studioState.fields.splice(fromIdx, 1)[0];
     studioState.fields.splice(toIdx, 0, moved);
 
+    markDirty();
     renderCanvas();
     selectField(toIdx);
     renderInteractivePreview();
+
+    // Pulse animation & smooth scroll into view
+    var card = document.querySelector('.canvas-field-card[data-index="' + toIdx + '"], .canvas-section-header[data-index="' + toIdx + '"]');
+    if (card) {
+      card.classList.add('card-moved-pulse');
+      setTimeout(function () {
+        if (card) card.classList.remove('card-moved-pulse');
+      }, 700);
+      try {
+        card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      } catch (e) {}
+    }
+
+    var directionText = (toIdx < fromIdx) ? 'in upper' : 'down';
+    showStudioToast('info', 'Moved "' + (moved.label || 'Field') + '" ' + directionText + ' to Position #' + (toIdx + 1));
   }
 
-  function moveFieldUp(idx) {
-    if (idx > 0) moveField(idx, idx - 1);
+  function moveFieldUp(idx, isRow) {
+    idx = parseInt(idx, 10);
+    if (isNaN(idx) || idx <= 0) return;
+
+    if (isRow) {
+      moveFieldRowUp(idx);
+      return;
+    }
+
+    moveField(idx, idx - 1);
   }
 
-  function moveFieldDown(idx) {
-    if (idx < studioState.fields.length - 1) moveField(idx, idx + 1);
+  function moveFieldDown(idx, isRow) {
+    idx = parseInt(idx, 10);
+    if (isNaN(idx) || idx >= studioState.fields.length - 1) return;
+
+    if (isRow) {
+      moveFieldRowDown(idx);
+      return;
+    }
+
+    moveField(idx, idx + 1);
+  }
+
+  function moveFieldRowUp(idx) {
+    idx = parseInt(idx, 10);
+    if (isNaN(idx) || idx <= 0) return;
+
+    var pos = getGridPositions();
+    var cur = pos[idx];
+    if (!cur || cur.row <= 1) {
+      moveField(idx, 0);
+      return;
+    }
+
+    var targetRow = cur.row - 1;
+    var candidateIdx = -1;
+    var bestDiff = 999;
+
+    for (var i = 0; i < pos.length; i++) {
+      if (pos[i].row === targetRow) {
+        var diff = Math.abs(pos[i].colStart - cur.colStart);
+        if (diff < bestDiff) {
+          bestDiff = diff;
+          candidateIdx = i;
+        }
+      }
+    }
+
+    if (candidateIdx !== -1) {
+      moveField(idx, candidateIdx);
+    } else {
+      moveField(idx, Math.max(0, idx - 1));
+    }
+  }
+
+  function moveFieldRowDown(idx) {
+    idx = parseInt(idx, 10);
+    if (isNaN(idx) || idx >= studioState.fields.length - 1) return;
+
+    var pos = getGridPositions();
+    var cur = pos[idx];
+    if (!cur) {
+      moveField(idx, idx + 1);
+      return;
+    }
+
+    var targetRow = cur.row + 1;
+    var candidateIdx = -1;
+    var bestDiff = 999;
+
+    for (var i = 0; i < pos.length; i++) {
+      if (pos[i].row === targetRow) {
+        var diff = Math.abs(pos[i].colStart - cur.colStart);
+        if (diff < bestDiff) {
+          bestDiff = diff;
+          candidateIdx = i;
+        }
+      }
+    }
+
+    if (candidateIdx !== -1) {
+      moveField(idx, candidateIdx);
+    } else {
+      moveField(idx, Math.min(studioState.fields.length - 1, idx + 1));
+    }
+  }
+
+  function moveFieldToTop(idx) {
+    idx = parseInt(idx, 10);
+    if (isNaN(idx) || idx <= 0) return;
+    moveField(idx, 0);
+  }
+
+  function moveFieldToBottom(idx) {
+    idx = parseInt(idx, 10);
+    if (isNaN(idx) || idx >= studioState.fields.length - 1) return;
+    moveField(idx, studioState.fields.length - 1);
+  }
+
+  function refixFieldPosition(fromIdx, targetPosition) {
+    fromIdx = parseInt(fromIdx, 10);
+    targetPosition = parseInt(targetPosition, 10);
+    if (isNaN(fromIdx) || isNaN(targetPosition)) return;
+    moveField(fromIdx, targetPosition);
+  }
+
+  function startRefixLocation(idx) {
+    idx = parseInt(idx, 10);
+    if (isNaN(idx) || !studioState.fields[idx]) return;
+
+    studioState.refixMode = {
+      active: true,
+      fromIdx: idx
+    };
+
+    selectField(idx);
+    renderCanvas();
+    showStudioToast('info', 'Click any target box on canvas to refix "' + studioState.fields[idx].label + '"');
+  }
+
+  function cancelRefixLocation() {
+    studioState.refixMode = {
+      active: false,
+      fromIdx: null
+    };
+    renderCanvas();
+  }
+
+  function quickEditField(idx) {
+    selectField(idx);
+    var labelInput = document.getElementById('propFieldLabelInput');
+    if (labelInput) {
+      labelInput.focus();
+      labelInput.select();
+    }
+  }
+
+  function enableInlineLabelEdit(e, idx, labelSpan) {
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    if (!studioState.fields[idx]) return;
+
+    var currentLabel = studioState.fields[idx].label || '';
+    var input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'field-label-inline-input';
+    input.value = currentLabel;
+
+    var saved = false;
+    function saveLabel() {
+      if (saved) return;
+      saved = true;
+      var val = input.value.trim() || currentLabel;
+      if (val !== currentLabel) {
+        recordState();
+        studioState.fields[idx].label = val;
+        markDirty();
+        renderCanvas();
+        selectField(idx);
+      } else {
+        renderCanvas();
+      }
+    }
+
+    input.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        saveLabel();
+      } else if (ev.key === 'Escape') {
+        ev.preventDefault();
+        saved = true;
+        renderCanvas();
+      }
+    });
+
+    input.addEventListener('blur', function () {
+      saveLabel();
+    });
+
+    input.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+    });
+
+    labelSpan.parentNode.replaceChild(input, labelSpan);
+    input.focus();
+    input.select();
   }
 
   function duplicateField(idx) {
@@ -2093,6 +2722,26 @@
     studioState.fields[idx].options.push('Option ' + count);
     renderInspector();
     renderInteractivePreview();
+    renderCanvas();
+  }
+
+  function addOtherOption(idx) {
+    if (!studioState.fields[idx]) return;
+    recordState();
+    if (!Array.isArray(studioState.fields[idx].options)) {
+      studioState.fields[idx].options = [];
+    }
+    var exists = studioState.fields[idx].options.some(function (opt) {
+      var v = String(typeof opt === 'object' ? (opt.value || opt.label || '') : opt).toLowerCase().trim();
+      return v === 'other' || v === 'others';
+    });
+    if (!exists) {
+      studioState.fields[idx].options.push('Other');
+    }
+    renderInspector();
+    renderInteractivePreview();
+    renderCanvas();
+    showToast('info', "'Other' option added — faculty will see an automatic text field when selected");
   }
 
   function updateCustomOption(idx, oIdx, val) {
@@ -2100,6 +2749,7 @@
     studioState.fields[idx].options[oIdx] = val;
     markDirty();
     renderInteractivePreview();
+    renderCanvas();
   }
 
   function removeCustomOption(idx, oIdx) {
@@ -2108,6 +2758,7 @@
     studioState.fields[idx].options.splice(oIdx, 1);
     renderInspector();
     renderInteractivePreview();
+    renderCanvas();
   }
 
   function updateFormSetting(key, val) {
@@ -2393,7 +3044,12 @@
       'file_evidence': 'Supporting Attachment',
       'table_grid': 'Tabular Data Entry Grid',
       'acknowledgement': 'IQAC Quality Declaration',
-      'readonly': 'Calculated Result',
+      'readonly': 'Read-Only Value',
+      'calculated': 'Calculated / Formula Field',
+      'repeated_group': 'Dynamic Repeated Group',
+      'bulk_student_list': 'Student List Upload',
+      'percentage': 'Percentage (%)',
+      'faculty_select': 'Faculty Name',
       'specialized': 'Institutional Component',
       'section_header': 'Section Heading',
       'instructions': 'Description / Guidelines',
@@ -2407,7 +3063,10 @@
 
   function normalizeFieldType(type) {
     if (type.indexOf('file') === 0) return 'file';
-    if (type === 'academic_dept' || type === 'academic_session' || type === 'academic_semester' || type === 'company_type' || type === 'placement_status') return 'select';
+    if (type === 'academic_dept' || type === 'academic_year' || type === 'faculty_select' || type === 'calculated' || type === 'repeated_group' || type === 'bulk_student_list' || type === 'percentage') {
+      return type;
+    }
+    if (type === 'academic_session' || type === 'academic_semester' || type === 'company_type' || type === 'placement_status') return 'select';
     if (type === 'placement_date') return 'date';
     if (type === 'package_ctc') return 'decimal';
     if (type.indexOf('academic_') === 0) return 'text';
@@ -2682,6 +3341,16 @@
   window.moveField = moveField;
   window.moveFieldUp = moveFieldUp;
   window.moveFieldDown = moveFieldDown;
+  window.moveFieldRowUp = moveFieldRowUp;
+  window.moveFieldRowDown = moveFieldRowDown;
+  window.moveFieldToTop = moveFieldToTop;
+  window.moveFieldToBottom = moveFieldToBottom;
+  window.refixFieldPosition = refixFieldPosition;
+  window.startRefixLocation = startRefixLocation;
+  window.cancelRefixLocation = cancelRefixLocation;
+  window.quickEditField = quickEditField;
+  window.enableInlineLabelEdit = enableInlineLabelEdit;
+  window.showStudioToast = showStudioToast;
   window.duplicateField = duplicateField;
   window.deleteField = deleteField;
   window.saveFieldToReusable = saveFieldToReusable;
@@ -2690,6 +3359,7 @@
   window.toggleConditionalLogic = toggleConditionalLogic;
   window.setOptionMode = setOptionMode;
   window.addCustomOption = addCustomOption;
+  window.addOtherOption = addOtherOption;
   window.updateCustomOption = updateCustomOption;
   window.removeCustomOption = removeCustomOption;
   window.updateFormSetting = updateFormSetting;
